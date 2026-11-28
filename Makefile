@@ -43,6 +43,9 @@ SUBMODULES = \
 # Set me to include the version number in the packaged filenames
 RELEASE_VERSION ?= master
 
+# SMBIOS used by the experimental Intel Xe-LP variant (MacBookPro16,2 or Macmini8,1)
+XE_SMBIOS ?= MacBookPro16,2
+
 # Either DEBUG or RELEASE
 OPENCORE_MODE=RELEASE
 
@@ -54,9 +57,9 @@ help :
 	@echo "Maintained targets (official acidanthera binaries + real UEFI El Torito ISO):"
 	@echo "  make review                         Compare pinned OpenCore against upstream latest"
 	@echo "  make check                          Verify EFI/OC/config.plist against scripts/kvm-compat.json"
-	@echo "  make check-xe                       Verify overlaid Xe config against scripts/kvm-compat-xe.json"
+	@echo "  make check-xe                       Verify overlaid Xe configs (MacBookPro16,2 + Macmini8,1) against scripts/kvm-compat-xe.json"
 	@echo "  make dist RELEASE_VERSION=v23       Package standard release via scripts/package-release.sh (alias: package, ci-dist)"
-	@echo "  make dist-xe RELEASE_VERSION=v23    Package experimental Intel Xe-LP iGPU variant (OpenCore-<ver>-xe.iso)"
+	@echo "  make dist-xe RELEASE_VERSION=v23    Package experimental Intel Xe-LP iGPU variant (override with XE_SMBIOS=Macmini8,1)"
 	@echo ""
 	@echo "Legacy macOS source-build targets (src/* submodules are frozen at v21 / OpenCore 0.9.9):"
 	@echo "  make legacy-all                     Build EFI from frozen src/* submodules with Xcode"
@@ -74,7 +77,7 @@ ci-dist :
 
 # Assemble the experimental Intel Xe-LP iGPU variant (b00t0x/WhateverXe + AMFIAnchor).
 dist-xe :
-	./scripts/package-release.sh --variant xe --version $(RELEASE_VERSION)
+	./scripts/package-release.sh --variant xe --xe-smbios $(XE_SMBIOS) --version $(RELEASE_VERSION)
 
 # Mandatory before bumping OpenCore: show changelog + Sample.plist schema delta.
 review :
@@ -84,15 +87,19 @@ review :
 check :
 	python3 scripts/check-kvm-compat.py EFI/OC/config.plist
 
-# Verify the deterministic Xe overlay (and staged iMac20,1 USB port map) without touching EFI/.
+# Verify the deterministic Xe overlay (and staged USB port maps) for both supported SMBIOS models without touching EFI/.
 check-xe :
 	@tmp=$$(mktemp -d -t kvm-oc-xe.XXXXXX) && \
 	trap 'rm -rf "$$tmp"' EXIT && \
-	mkdir -p "$$tmp/EFI/OC/Kexts" && \
-	cp -a EFI/OC/config.plist "$$tmp/EFI/OC/config.plist" && \
-	cp -a EFI/OC/Kexts/USBPorts.kext EFI/OC/Kexts/USBPorts-Tahoe.kext "$$tmp/EFI/OC/Kexts/" && \
-	python3 scripts/apply_xe_overlay.py "$$tmp/EFI/OC/config.plist" --efi-root "$$tmp/EFI" --in-place && \
-	python3 scripts/check-kvm-compat.py "$$tmp/EFI/OC/config.plist" --contract scripts/kvm-compat-xe.json
+	for model in MacBookPro16,2 Macmini8,1; do \
+	  echo "=== Checking Xe overlay ($$model) ===" && \
+	  stage="$$tmp/$$model" && \
+	  mkdir -p "$$stage/EFI/OC/Kexts" && \
+	  cp -a EFI/OC/config.plist "$$stage/EFI/OC/config.plist" && \
+	  cp -a EFI/OC/Kexts/USBPorts.kext EFI/OC/Kexts/USBPorts-Tahoe.kext "$$stage/EFI/OC/Kexts/" && \
+	  python3 scripts/apply_xe_overlay.py "$$stage/EFI/OC/config.plist" --smbios "$$model" --efi-root "$$stage/EFI" --in-place && \
+	  python3 scripts/check-kvm-compat.py "$$stage/EFI/OC/config.plist" --contract scripts/kvm-compat-xe.json || exit 1; \
+	done
 
 # Legacy macOS-only source build from upstream v21 submodules (OpenCore 0.9.9).
 # Produces a GPT disk image (.dmg), not a CD-ROM ISO. Prefer `make dist` / `make ci-dist`.

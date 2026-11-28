@@ -306,6 +306,12 @@ def main() -> int:
             report(ok, f"{label} contains {item['contains_items']}{suffix}", why_en, why_zh)
             failures += int(not ok)
             continue
+        if "one_of" in item:
+            allowed = item["one_of"]
+            ok = actual in allowed
+            report(ok, f"{label} = {actual!r} (want one of {allowed!r})", why_en, why_zh)
+            failures += int(not ok)
+            continue
         expect = item["equals"]
         ok = actual == expect
         report(ok, f"{label} = {actual!r} (want {expect!r})", why_en, why_zh)

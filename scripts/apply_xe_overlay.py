@@ -20,7 +20,8 @@ APPLE_NVRAM_GUID = "7C436110-AB2A-4BBB-A880-FE41995C9F82"
 XE_CSR_ACTIVE_CONFIG = bytes.fromhex("03080000")  # 0x803: required by WhateverXe Graphics AuxKC
 XE_BOOT_ARGS = ("-allow3d", "-disablegfxfirmware")
 XE_FORBIDDEN_BOOT_ARGS = {"amfi=0x80"}
-XE_SMBIOS = "iMac20,1"
+DEFAULT_XE_SMBIOS = "MacBookPro16,2"
+ALLOWED_XE_SMBIOS = ("MacBookPro16,2", "Macmini8,1")
 
 XE_KEXT_ENTRIES: list[dict[str, Any]] = [
     {
@@ -72,7 +73,7 @@ def write_plist(path: Path, data: dict[str, Any]) -> None:
         plistlib.dump(data, handle, fmt=plistlib.FMT_XML, sort_keys=False)
 
 
-def apply_xe_overlay(cfg: dict[str, Any]) -> None:
+def apply_xe_overlay(cfg: dict[str, Any], smbios: str = DEFAULT_XE_SMBIOS) -> None:
     # 1. Kernel -> Add: disable WhateverGreen & dGPU AGPMInjector, insert AMFIAnchor + WhateverXe right after Lilu.
     kernel_add = cfg.get("Kernel", {}).get("Add")
     if not isinstance(kernel_add, list):
@@ -123,14 +124,16 @@ def apply_xe_overlay(cfg: dict[str, Any]) -> None:
         if key not in nvram_del:
             nvram_del.append(key)
 
-    # 4. PlatformInfo -> Generic: switch to iGPU desktop iMac20,1 (Big Sur through Tahoe).
+    # 4. PlatformInfo -> Generic: switch to an iGPU-only SMBIOS (default MacBookPro16,2
+    # for Big Sur through Tahoe; optional Macmini8,1 for Big Sur through Sequoia) so
+    # stock AppleGraphicsDevicePolicy attaches to IntelFBClientControl on ADL-S/RPL-S.
     generic = cfg.get("PlatformInfo", {}).get("Generic")
     if not isinstance(generic, dict):
         raise SystemExit("PlatformInfo/Generic is missing or not a dictionary")
-    generic["SystemProductName"] = XE_SMBIOS
+    generic["SystemProductName"] = smbios
 
 
-def add_smbios_usb_personalities(efi_root: Path, target_model: str = XE_SMBIOS) -> None:
+def add_smbios_usb_personalities(efi_root: Path, target_model: str = DEFAULT_XE_SMBIOS) -> None:
     """Clone MacPro7,1/iMacPro1,1 USB port personalities for target_model in staged kexts.
 
     Operates strictly on the temporary staging EFI tree so the repository's shared
@@ -174,6 +177,16 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("config", type=Path, help="Path to base EFI/OC/config.plist")
     parser.add_argument(
+        "--smbios",
+        choices=ALLOWED_XE_SMBIOS,
+        default=DEFAULT_XE_SMBIOS,
+        help=(
+            "Target iGPU-only SMBIOS for the Xe variant: "
+            "MacBookPro16,2 (default, Big Sur through Tahoe) or "
+            "Macmini8,1 (desktop, Big Sur through Sequoia 15.8)"
+        ),
+    )
+    parser.add_argument(
         "--in-place",
         action="store_true",
         help="Rewrite config in place (default if --output is omitted)",
@@ -182,19 +195,19 @@ def main() -> int:
     parser.add_argument(
         "--efi-root",
         type=Path,
-        help="Optional staged EFI directory whose USBPorts*.kext will receive iMac20,1 personalities",
+        help="Optional staged EFI directory whose USBPorts*.kext will receive the target SMBIOS personalities",
     )
     args = parser.parse_args()
 
     cfg = load_plist(args.config)
-    apply_xe_overlay(cfg)
+    apply_xe_overlay(cfg, smbios=args.smbios)
 
     dest = args.output or args.config
     if dest != args.config or args.in_place or args.output is None:
         write_plist(dest, cfg)
-        print(f"wrote Xe overlay config to {dest}", file=sys.stderr)
+        print(f"wrote Xe overlay config ({args.smbios}) to {dest}", file=sys.stderr)
     if args.efi_root:
-        add_smbios_usb_personalities(args.efi_root, XE_SMBIOS)
+        add_smbios_usb_personalities(args.efi_root, args.smbios)
     return 0
 
 

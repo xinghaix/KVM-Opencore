@@ -161,9 +161,9 @@
     },
     {
       "path": ["PlatformInfo", "Generic", "SystemProductName"],
-      "equals": "iMac20,1",
-      "why_en": "Desktop iGPU-capable SMBIOS covering Big Sur through macOS 26 Tahoe (replaces dGPU-only iMacPro1,1).",
-      "why_zh": "支持桌面核显且覆盖 Big Sur 至 macOS 26 Tahoe 的 SMBIOS（替代纯独显的 iMacPro1,1）。"
+      "one_of": ["MacBookPro16,2", "Macmini8,1"],
+      "why_en": "Must use an iGPU-only SMBIOS so stock AppleGraphicsDevicePolicy attaches to IntelFBClientControl on ADL-S/RPL-S (iMac20,1/iMacPro1,1 cause WindowServer abort, see WhateverXe #121/#214/#215). Default MacBookPro16,2 covers Big Sur through Tahoe; Macmini8,1 is the desktop alternative for Big Sur through Sequoia 15.8.",
+      "why_zh": "必须使用纯 Intel 核显 SMBIOS，原生 AppleGraphicsDevicePolicy 才会挂载到 ADL-S/RPL-S 的 IntelFBClientControl（iMac20,1/iMacPro1,1 会导致 WindowServer 崩溃，见 WhateverXe #121/#214/#215）。默认 MacBookPro16,2 覆盖 Big Sur 至 Tahoe；Macmini8,1 适用于 Big Sur 至 Sequoia 15.8 纯桌面场景。"
     },
     {
       "path": ["PlatformInfo", "UpdateSMBIOSMode"],

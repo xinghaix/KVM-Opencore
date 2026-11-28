@@ -11,6 +11,7 @@ VERSIONS_FILE="${ROOT}/scripts/component-versions.env"
 
 RELEASE_VERSION="${RELEASE_VERSION:-}"
 VARIANT="${VARIANT:-standard}"
+XE_SMBIOS="${XE_SMBIOS:-MacBookPro16,2}"
 OPENCORE_VERSION="${OPENCORE_VERSION:-1.0.8}"
 LILU_VERSION="${LILU_VERSION:-latest}"
 WHATEVERGREEN_VERSION="${WHATEVERGREEN_VERSION:-latest}"
@@ -42,6 +43,9 @@ Usage: package-release.sh [options]
   --version NAME          Release name used in filenames (e.g. v23)
   --variant NAME          Build variant: "standard" (default, WhateverGreen)
                           or "xe" (experimental Intel Xe-LP iGPU via WhateverXe)
+  --xe-smbios MODEL       SMBIOS for --variant xe: "MacBookPro16,2" (default,
+                          Big Sur through Tahoe) or "Macmini8,1" (desktop,
+                          Big Sur through Sequoia 15.8)
   --opencore TAG          OpenCorePkg release tag or "latest"
   --use-latest            Resolve every component to its latest GitHub release
                           (still requires the KVM contract check to pass)
@@ -59,6 +63,7 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --version) RELEASE_VERSION="$2"; shift 2 ;;
     --variant) VARIANT="$2"; shift 2 ;;
+    --xe-smbios) XE_SMBIOS="$2"; shift 2 ;;
     --opencore) OPENCORE_VERSION="$2"; shift 2 ;;
     --use-latest) USE_LATEST=true; shift ;;
     --work-dir) WORK_DIR="$2"; shift 2 ;;
@@ -71,6 +76,11 @@ done
 case "${VARIANT}" in
   standard|xe) ;;
   *) echo "unknown variant: ${VARIANT} (expected 'standard' or 'xe')" >&2; exit 2 ;;
+esac
+
+case "${XE_SMBIOS}" in
+  MacBookPro16,2|Macmini8,1) ;;
+  *) echo "unsupported --xe-smbios: ${XE_SMBIOS} (expected 'MacBookPro16,2' or 'Macmini8,1')" >&2; exit 2 ;;
 esac
 
 need() {
@@ -192,6 +202,7 @@ echo "Lilu           ${LILU_VERSION}"
 if [[ "${VARIANT}" == "xe" ]]; then
   echo "WhateverXe     ${WHATEVERXE_VERSION}"
   echo "AMFIAnchor     ${AMFIANCHOR_VERSION}"
+  echo "Xe SMBIOS      ${XE_SMBIOS}"
 else
   echo "WhateverGreen  ${WHATEVERGREEN_VERSION}"
 fi
@@ -325,8 +336,8 @@ fi
 find "${EFI}/OC/Resources" -name '.DS_Store' -delete
 
 if [[ "${VARIANT}" == "xe" ]]; then
-  echo "=== applying WhateverXe config overlay ==="
-  python3 "${ROOT}/scripts/apply_xe_overlay.py" "${EFI}/OC/config.plist" --efi-root "${EFI}" --in-place
+  echo "=== applying WhateverXe config overlay (${XE_SMBIOS}) ==="
+  python3 "${ROOT}/scripts/apply_xe_overlay.py" "${EFI}/OC/config.plist" --smbios "${XE_SMBIOS}" --efi-root "${EFI}" --in-place
 fi
 
 python3 "${ROOT}/scripts/ensure_oc_config.py" \
@@ -561,7 +572,7 @@ if [[ "${VARIANT}" == "xe" ]]; then
     echo
     echo "### Experimental Xe Assets"
     echo
-    echo "- \`OpenCore-${ARTIFACT_ID}.iso\` — real ISO 9660 + UEFI El Torito CD-ROM image (\`iMac20,1\`, \`csr-active-config=0x803\`, \`-allow3d -disablegfxfirmware\`, validated by \`scripts/kvm-compat-xe.json\`)."
+    echo "- \`OpenCore-${ARTIFACT_ID}.iso\` — real ISO 9660 + UEFI El Torito CD-ROM image (\`${XE_SMBIOS}\`, \`csr-active-config=0x803\`, \`-allow3d -disablegfxfirmware\`, validated by \`scripts/kvm-compat-xe.json\`)."
     echo "- \`OpenCore-${ARTIFACT_ID}.iso.gz\` — the same ISO, gzipped."
     echo "- \`OpenCoreEFIFolder-${ARTIFACT_ID}.zip\` — raw \`EFI/\` folder."
     echo
@@ -569,9 +580,10 @@ if [[ "${VARIANT}" == "xe" ]]; then
     echo
     echo "- Host/QEMU/Proxmox: full VFIO iGPU PF passthrough on root bus \`pcie.0\` (\`addr=0x2\`) with \`x-igd-opregion=on\`, 96 MiB DVMT (\`x-igd-gms=3\` if host BIOS cannot set 96 MiB), and Gen12 GOP ROM. Intel SR-IOV VFs are unsupported. See \`docs/whateverxe.md\` / \`docs/whateverxe.en.md\`."
     echo "- Guest macOS: boot a supported macOS build and install the matching \`WhateverXe-Graphics-${WHATEVERXE_GRAPHICS_VERSION}.pkg\` inside macOS, then reboot."
-    echo "- Regenerate unique \`iMac20,1\` SMBIOS fields (\`MLB\`, \`SystemSerialNumber\`, \`SystemUUID\`, \`ROM\`) in a private copy before signing into Apple services."
+    echo "- SMBIOS note: \`MacBookPro16,2\` (default) is iGPU-only and covers Big Sur through macOS 26 Tahoe; rebuild with \`--xe-smbios Macmini8,1\` for a desktop iGPU-only SMBIOS on Big Sur through Sequoia 15.8. Avoid \`iMac20,1\`/\`iMacPro1,1\` on ADL-S/RPL-S (AGDP fails to attach to \`IntelFBClientControl\`)."
+    echo "- Regenerate unique \`${XE_SMBIOS}\` SMBIOS fields (\`MLB\`, \`SystemSerialNumber\`, \`SystemUUID\`, \`ROM\`) in a private copy before signing into Apple services."
     echo
-    echo "Rebuild locally with \`./scripts/package-release.sh --variant xe --version ${RELEASE_VERSION} --opencore ${OPENCORE_VERSION}\`."
+    echo "Rebuild locally with \`./scripts/package-release.sh --variant xe --xe-smbios ${XE_SMBIOS} --version ${RELEASE_VERSION} --opencore ${OPENCORE_VERSION}\`."
   } > "${NOTES}"
 
   (

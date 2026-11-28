@@ -13,9 +13,9 @@ This repository supports WhateverXe via a **separate build variant (`--variant x
 | Layer | Owns | Explicitly does **not** own |
 | --- | --- | --- |
 | **1. Standard ISO (`--variant standard`)** | Base `EFI/OC/config.plist` + `scripts/kvm-compat.json`, with `WhateverGreen.kext` + `MacPro7,1` enabled for virtual displays and AMD dGPU passthrough (RX 580 / RX 6600 XT, etc.) | No `WhateverXe`, no `AMFIAnchor`, zero behavioral drift from `xe` changes |
-| **2. Experimental Xe ISO (`--variant xe`)** | Generated at package time by `scripts/apply_xe_overlay.py` from the base plist, validated by `ocvalidate` + `scripts/kvm-compat-xe.json`, emitting `OpenCore-<tag>-xe.iso`; enables `AMFIAnchor` + `AMFIAnchorInjector` + `WhateverXe`, disables & omits `WhateverGreen.kext`, disables `AGPMInjector.kext`, sets `csr-active-config=0x803` (+ `NVRAM/Delete`), `-allow3d -disablegfxfirmware`, and `iMac20,1`, and clones `iMac20,1` USB personalities into staged `USBPorts.kext` / `USBPorts-Tahoe.kext` | **Never edits** checked-in `EFI/OC/config.plist` or shared kexts; **never use for AMD dGPUs**; **does not bundle** the guest `.pkg` graphics payloads; does not hardcode per-host 60 MiB DVMT patches or private serials |
+| **2. Experimental Xe ISO (`--variant xe`)** | Generated at package time by `scripts/apply_xe_overlay.py` from the base plist, validated by `ocvalidate` + `scripts/kvm-compat-xe.json`, emitting `OpenCore-<tag>-xe.iso`; enables `AMFIAnchor` + `AMFIAnchorInjector` + `WhateverXe`, disables & omits `WhateverGreen.kext`, disables `AGPMInjector.kext`, sets `csr-active-config=0x803` (+ `NVRAM/Delete`), `-allow3d -disablegfxfirmware`, and an iGPU-only SMBIOS (default `MacBookPro16,2`, optional `--xe-smbios Macmini8,1`), and clones matching USB personalities into staged `USBPorts.kext` / `USBPorts-Tahoe.kext` | **Never edits** checked-in `EFI/OC/config.plist` or shared kexts; **never use for AMD dGPUs**; **does not bundle** the guest `.pkg` graphics payloads; does not hardcode per-host 60 MiB DVMT patches or private serials |
 | **3. Host BIOS / Proxmox VE 9.2 / QEMU** | VT-d, 96 MiB DVMT, `i915` blacklisting & `vfio-pci` binding, Gen12 GOP ROM, `q35` + `ovmf` + `vga: none`, attaching the iGPU directly on root bus `bus=pcie.0,addr=0x2`, exposing `x-igd-opregion=on` (and `x-igd-gms=3` if needed), i5-13400 CPU model / P-core affinity | An OpenCore ISO cannot substitute for host BIOS settings, VFIO binding, OpRegion/VBT, or a GOP ROM |
-| **4. Guest macOS & private overrides** | Installing the matching [WhateverXe-Graphics](https://github.com/b00t0x/WhateverXe-Graphics/releases) `.pkg` inside macOS (writes under `/Library` and rebuilds AuxKC); regenerating unique `iMac20,1` SMBIOS values before Apple services; adding `-igfxdvmt` + `DeviceProperties` in a private copy if firmware DVMT is locked at 60 MiB | This repo does not mirror signed `WhateverXe-Graphics` payloads or mint private SMBIOS identities |
+| **4. Guest macOS & private overrides** | Installing the matching [WhateverXe-Graphics](https://github.com/b00t0x/WhateverXe-Graphics/releases) `.pkg` inside macOS (writes under `/Library` and rebuilds AuxKC); regenerating unique `MacBookPro16,2` / `Macmini8,1` SMBIOS values before Apple services; adding `-igfxdvmt` + `DeviceProperties` in a private copy if firmware DVMT is locked at 60 MiB | This repo does not mirror signed `WhateverXe-Graphics` payloads or mint private SMBIOS identities |
 
 ### Standard vs `xe` Variant Matrix
 
@@ -26,10 +26,10 @@ This repository supports WhateverXe via a **separate build variant (`--variant x
 | Graphics Lilu plugin | `WhateverGreen.kext` (enabled) | `WhateverXe.kext` (enabled; `WhateverGreen.kext` physically omitted) |
 | AMFI trust anchor | None | `AMFIAnchor.kext` + `AMFIAnchorInjector.kext` (immediately after `Lilu.kext`; AMFI stays enabled) |
 | `AGPMInjector.kext` | Enabled (`MacPro7,1` / `iMacPro1,1` `GFX0`) | Disabled |
-| `USBPorts*.kext` | Matches `MacPro7,1` / `iMacPro1,1` | Automatically clones `iMac20,1` personalities in staging (Sequoia-and-earlier + Tahoe) |
+| `USBPorts*.kext` | Matches `MacPro7,1` / `iMacPro1,1` | Automatically clones target SMBIOS personalities in staging (Sequoia-and-earlier + Tahoe) |
 | `csr-active-config` | `260f0000` (`0x0F26`) | `03080000` (`0x0803`, plus `NVRAM/Delete` entry so stale NVRAM is replaced) |
 | `boot-args` | `keepsyms=1` | `keepsyms=1 -allow3d -disablegfxfirmware` |
-| Default SMBIOS | `MacPro7,1` (dGPU workstation, Catalina → Tahoe 26) | `iMac20,1` (iGPU-capable desktop, Big Sur through macOS 26 Tahoe) |
+| Default SMBIOS | `MacPro7,1` (dGPU workstation, Catalina → Tahoe 26) | Default **`MacBookPro16,2`** (iGPU-only AGDP, Big Sur → Tahoe 26); optional `--xe-smbios Macmini8,1` (iGPU-only desktop, Big Sur → Sequoia 15.8) |
 | Compatibility contract | `scripts/kvm-compat.json` | `scripts/kvm-compat-xe.json` |
 | CI release default | Always built | **Off by default** (`include_xe=false`); opt-in via workflow dispatch |
 
@@ -61,6 +61,16 @@ In `WhateverXe/kern_alderlake_s.hpp` (`v0.8.6`), ADL-S / RPL-S currently support
   intel_vbt_decode /sys/kernel/debug/dri/0/i915_vbt | grep -E 'Child device|DVO Port|Device type|DDC Pin|AUX Channel'
   ```
 
+### SMBIOS & `AppleGraphicsDevicePolicy` (AGDP) Boundary
+
+Upstream `AppleIntelTGLCompat/GraphicsPolicy.plist` currently overrides AGDP only for **Display13** (`N97FramebufferBackendReady=true`, i.e. ADL-N/P), **not** desktop ADL-S / RPL-S (Display12). Desktop UHD 730 / 770 therefore relies on stock `AppleGraphicsDevicePolicy` matching your SMBIOS (confirmed across upstream Issues **#121 / #214 / #215**):
+
+- **Avoid `iMac20,1` / `iMacPro1,1`:** Real `iMac20,1` drives its display from an AMD dGPU (its Intel iGPU is headless), so stock AGDP never attaches to `IntelFBClientControl`, AGDC registration fails, and `WindowServer` aborts (`0 of 3 framebuffers opened`).
+- **Avoid `MacPro7,1`:** On Tahoe displays may come up, but AppleGVA rejects the `MacPro7,1` board-id for Intel hardware video decode (Issue #214).
+- **Default `MacBookPro16,2` (2020 13" 4×TB3):** The **only** Intel Mac model that is both **iGPU-only** (native AGDP attachment to Intel framebuffers) and **officially supported from Big Sur 11 through macOS 26 Tahoe**.
+- **Optional `--xe-smbios Macmini8,1` (desktop, Big Sur 11 → Sequoia 15.8):** iGPU-only desktop SMBIOS verified on Sequoia 15.8.3 in Issues #121 (UHD 770) and #215 (UHD 730 `0x4692`). **Apple dropped `Macmini8,1` in macOS 26 Tahoe**, so use it only for Sequoia and earlier.
+- **Bare-metal NVIDIA coexistence note:** An unmasked NVIDIA dGPU in the same machine can hang at `TGL accelerator start entered` (#121). In Proxmox/KVM this is naturally avoided as long as you do not pass through an NVIDIA card and keep `vga: none`.
+
 ### Supported macOS Versions
 
 | macOS | Required version |
@@ -79,11 +89,19 @@ Component versions are pinned in [scripts/component-versions.env](../scripts/com
 Locally (macOS or Linux, no Xcode required):
 
 ```bash
-make check-xe                       # Validate the generated Xe overlay against scripts/kvm-compat-xe.json
-make dist-xe RELEASE_VERSION=v23    # Build dist/OpenCore-v23-xe.iso + OpenCoreEFIFolder-v23-xe.zip
+# Validate both MacBookPro16,2 and Macmini8,1 overlays + staged USB port maps
+make check-xe
+
+# Default build (MacBookPro16,2 — Big Sur through macOS 26 Tahoe)
+make dist-xe RELEASE_VERSION=v23
+
+# Desktop Sequoia-and-earlier alternative (Macmini8,1 — Big Sur through Sequoia 15.8)
+make dist-xe RELEASE_VERSION=v23 XE_SMBIOS=Macmini8,1
+# or directly:
+./scripts/package-release.sh --variant xe --xe-smbios Macmini8,1 --version v23
 ```
 
-In GitHub Actions: run **Actions → Release → Run workflow** and tick **`include_xe`** (preferably together with **`draft`** for smoke-testing). Standard tag pushes and default dispatches leave `include_xe=false`.
+In GitHub Actions: run **Actions → Release → Run workflow**, tick **`include_xe`**, and optionally pick `xe_smbios` (`MacBookPro16,2` or `Macmini8,1`, preferably together with **`draft`** for smoke-testing). Standard tag pushes and default dispatches leave `include_xe=false`.
 
 ## 4. Proxmox VE 9.2 + i5-13400 Step-by-Step Guide
 

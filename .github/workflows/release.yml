@@ -19,6 +19,13 @@ on:
         description: "Also build and attach experimental Intel Xe-LP iGPU variant (-xe, WhateverXe)"
         type: boolean
         default: false
+      xe_smbios:
+        description: "SMBIOS for the experimental -xe variant (MacBookPro16,2 covers Big Sur–Tahoe; Macmini8,1 covers Big Sur–Sequoia)"
+        type: choice
+        options:
+          - "MacBookPro16,2"
+          - "Macmini8,1"
+        default: "MacBookPro16,2"
       draft:
         description: "Create a draft GitHub release"
         type: boolean
@@ -63,6 +70,7 @@ jobs:
           INPUT_OPENCORE_VERSION: ${{ github.event.inputs.opencore_version || '' }}
           INPUT_USE_LATEST: ${{ github.event.inputs.use_latest || 'false' }}
           INPUT_INCLUDE_XE: ${{ github.event.inputs.include_xe || 'false' }}
+          INPUT_XE_SMBIOS: ${{ github.event.inputs.xe_smbios || 'MacBookPro16,2' }}
         run: |
           set -euo pipefail
           # shellcheck disable=SC1091
@@ -76,6 +84,7 @@ jobs:
           echo "opencore_version=${opencore_version}" >> "${GITHUB_OUTPUT}"
           echo "use_latest=${INPUT_USE_LATEST}" >> "${GITHUB_OUTPUT}"
           echo "include_xe=${INPUT_INCLUDE_XE}" >> "${GITHUB_OUTPUT}"
+          echo "xe_smbios=${INPUT_XE_SMBIOS}" >> "${GITHUB_OUTPUT}"
 
       - name: Assemble release artifacts
         id: pack
@@ -84,6 +93,7 @@ jobs:
           RELEASE_VERSION: ${{ steps.vars.outputs.release_version }}
           OPENCORE_VERSION: ${{ steps.vars.outputs.opencore_version }}
           INCLUDE_XE: ${{ steps.vars.outputs.include_xe }}
+          XE_SMBIOS: ${{ steps.vars.outputs.xe_smbios }}
         run: |
           set -euo pipefail
           chmod +x scripts/package-release.sh scripts/ensure_oc_config.py scripts/apply_xe_overlay.py
@@ -102,6 +112,7 @@ jobs:
           if [[ "${INCLUDE_XE}" == "true" ]]; then
             ./scripts/package-release.sh \
               --variant xe \
+              --xe-smbios "${XE_SMBIOS}" \
               --version "${RELEASE_VERSION}" \
               --opencore "${OPENCORE_VERSION}" \
               --work-dir "${{ runner.temp }}/oc-build" \

@@ -13,9 +13,9 @@
 | 层级 | 负责什么 | 明确**不**负责什么 |
 | --- | --- | --- |
 | **1. 标准版 ISO (`--variant standard`)** | 默认 `EFI/OC/config.plist` + `scripts/kvm-compat.json`，启用 `WhateverGreen.kext` + `MacPro7,1`，服务无直通虚拟显卡与 AMD 独显直通（RX 580 / RX 6600 XT 等） | 不包含 `WhateverXe`、`AMFIAnchor`，不受 `xe` 变体任何影响 |
-| **2. 实验变体 ISO (`--variant xe`)** | 打包时由 `scripts/apply_xe_overlay.py` 基于主配置动态生成 `OpenCore-<tag>-xe.iso`，经 `ocvalidate` 与 `scripts/kvm-compat-xe.json` 校验；启用 `AMFIAnchor` + `AMFIAnchorInjector` + `WhateverXe`，禁用并物理移除 `WhateverGreen.kext`、禁用 `AGPMInjector.kext`，设 `csr-active-config=0x803`、`-allow3d -disablegfxfirmware`、`iMac20,1`，并在临时打包目录中为 `USBPorts.kext` / `USBPorts-Tahoe.kext` 注入 `iMac20,1` USB 端口映射 | **不修改**仓库中的主 `EFI/OC/config.plist` 和共享 kext；**严禁用于 AMD 独显直通**；**不打包**客机内 `.pkg` 图形驱动载荷；不写死单机 60 MB DVMT 补丁或私有序列号 |
+| **2. 实验变体 ISO (`--variant xe`)** | 打包时由 `scripts/apply_xe_overlay.py` 基于主配置动态生成 `OpenCore-<tag>-xe.iso`，经 `ocvalidate` 与 `scripts/kvm-compat-xe.json` 校验；启用 `AMFIAnchor` + `AMFIAnchorInjector` + `WhateverXe`，禁用并物理移除 `WhateverGreen.kext`、禁用 `AGPMInjector.kext`，设 `csr-active-config=0x803`、`-allow3d -disablegfxfirmware`、纯核显 SMBIOS（默认 `MacBookPro16,2`，可选 `--xe-smbios Macmini8,1`），并在临时打包目录中为 `USBPorts.kext` / `USBPorts-Tahoe.kext` 注入对应机型的 USB 端口映射 | **不修改**仓库中的主 `EFI/OC/config.plist` 和共享 kext；**严禁用于 AMD 独显直通**；**不打包**客机内 `.pkg` 图形驱动载荷；不写死单机 60 MB DVMT 补丁或私有序列号 |
 | **3. 宿主机 BIOS / PVE 9.2 / QEMU 层** | VT-d、96 MB DVMT、`i915` 黑名单与 `vfio-pci` 绑定、Gen12 GOP ROM、QEMU `q35` + `ovmf` + `vga: none`、将核显直接挂在根总线 `bus=pcie.0,addr=0x2`、传递 `x-igd-opregion=on`（及必要的 `x-igd-gms=3`）、i5-13400 CPU 模型/P 核亲和性 | OpenCore ISO 无法替代宿主机 BIOS、VFIO 绑定、OpRegion/VBT 或 GOP ROM |
-| **4. macOS 客户机内 & 私有配置** | 在受支持的 macOS 版本内安装配套 [WhateverXe-Graphics](https://github.com/b00t0x/WhateverXe-Graphics/releases) `.pkg`（写入 `/Library` 并重建 AuxKC）；登录 Apple 服务前重新生成私有 `iMac20,1` SMBIOS；主板固定 60 MB DVMT 时在私有副本补 `-igfxdvmt` 与 `DeviceProperties` | 本仓库不托管或二次分发 `WhateverXe-Graphics` 签名载荷，也不自动生成私有序列号 |
+| **4. macOS 客户机内 & 私有配置** | 在受支持的 macOS 版本内安装配套 [WhateverXe-Graphics](https://github.com/b00t0x/WhateverXe-Graphics/releases) `.pkg`（写入 `/Library` 并重建 AuxKC）；登录 Apple 服务前重新生成私有 `MacBookPro16,2` / `Macmini8,1` SMBIOS；主板固定 60 MB DVMT 时在私有副本补 `-igfxdvmt` 与 `DeviceProperties` | 本仓库不托管或二次分发 `WhateverXe-Graphics` 签名载荷，也不自动生成私有序列号 |
 
 ### 标准版与 `xe` 实验变体对照
 
@@ -26,10 +26,10 @@
 | 图形 Lilu 插件 | `WhateverGreen.kext`（启用） | `WhateverXe.kext`（启用，**物理移除** `WhateverGreen.kext`） |
 | AMFI / 签名锚点 | 无 | `AMFIAnchor.kext` + `AMFIAnchorInjector.kext`（顺序紧跟 `Lilu.kext` 后，保持 AMFI 开启） |
 | `AGPMInjector.kext` | 启用（`MacPro7,1` / `iMacPro1,1` `GFX0`） | 禁用 |
-| `USBPorts*.kext` | 匹配 `MacPro7,1` / `iMacPro1,1` | 打包阶段自动为临时目录克隆 `iMac20,1` 映射（兼容 ≤Sequoia 与 Tahoe） |
+| `USBPorts*.kext` | 匹配 `MacPro7,1` / `iMacPro1,1` | 打包阶段自动为临时目录克隆目标 SMBIOS 映射（兼容 ≤Sequoia 与 Tahoe） |
 | `csr-active-config` | `260f0000` (`0x0F26`) | `03080000` (`0x0803`，并加入 `NVRAM/Delete` 自动覆盖旧值) |
 | `boot-args` | `keepsyms=1` | `keepsyms=1 -allow3d -disablegfxfirmware` |
-| 默认 SMBIOS | `MacPro7,1`（纯独显工作站，Catalina → Tahoe 26） | `iMac20,1`（支持桌面核显，Big Sur → macOS 26 Tahoe） |
+| 默认 SMBIOS | `MacPro7,1`（纯独显工作站，Catalina → Tahoe 26） | 默认 **`MacBookPro16,2`**（纯核显 AGDP，覆盖 Big Sur → Tahoe 26）；可选 `--xe-smbios Macmini8,1`（纯核显桌面，Big Sur → Sequoia 15.8） |
 | 校验契约 | `scripts/kvm-compat.json` | `scripts/kvm-compat-xe.json` |
 | CI 默认发版 | 默认构建发布 | 默认**关闭**（`include_xe=false`），需手动勾选才附带 |
 
@@ -65,6 +65,16 @@
 
   如果实际使用的 HDMI/DP 接口只落在 TC3 / TC4（PHY D / E），需等待上游 `WhateverXe` 补充 TC3/TC4 时钟分配支持。
 
+### SMBIOS 与 `AppleGraphicsDevicePolicy`（AGDP）关键边界
+
+上游 `AppleIntelTGLCompat/GraphicsPolicy.plist` 目前仅覆盖 **Display13**（`N97FramebufferBackendReady=true`，即 ADL-N/P），**尚未覆盖桌面 ADL-S / RPL-S（Display12）**。因此桌面 UHD 730 / 770 强依赖原生 `AppleGraphicsDevicePolicy` 对 SMBIOS 的匹配策略（详见上游 Issues **#121 / #214 / #215**）：
+
+- **不要使用 `iMac20,1` / `iMacPro1,1`**：真机 `iMac20,1` 由 AMD 独显驱动屏幕（核显无输出），原生 AGDP 不会挂载到 Intel 的 `IntelFBClientControl`，导致 AGDC 注册失败、`WindowServer` 启动即崩溃黑屏（`0 of 3 framebuffers opened`）。
+- **不要直接用 `MacPro7,1`**：Tahoe 下虽可出画面，但 AppleGVA 会因 board-id 不在 Intel 核显白名单而拒绝硬件视频解码（Issue #214）。
+- **默认使用 `MacBookPro16,2`（2020 13" 4×TB3）**：Apple 官方**唯一一款同时满足“纯 Intel 核显（无独显）”且“原生支持 Big Sur 11 → macOS 26 Tahoe”**的机型，原生 AGDP 直接挂载核显帧缓冲，跨版本零冲突。
+- **可选 `--xe-smbios Macmini8,1`（纯桌面，Big Sur 11 → Sequoia 15.8）**：2018 Mac mini 同为纯 Intel 核显桌面机型，在 WhateverXe Issues #121（UHD 770）与 #215（UHD 730 `0x4692`）的 Sequoia 15.8.3 上均获实测通过；**但 Apple 已在 macOS 26 Tahoe 中停止支持 `Macmini8,1`**，仅用于 Sequoia 及更早系统。
+- **物理机 N 卡共存提示**：物理机插着未屏蔽的 NVIDIA 独显可能卡死在 `TGL accelerator start entered`（Issue #121）；在 PVE 虚拟机中只要不直通 N 卡且保持 `vga: none`，天然规避此问题。
+
 ### 支持的 macOS 精确版本
 
 `WhateverXe` 与 `WhateverXe-Graphics` 对系统版本有严格匹配要求，不要在过旧小版本上安装 `.pkg`：
@@ -85,8 +95,16 @@
 本地构建（macOS 或 Linux，无需 Xcode）：
 
 ```bash
-make check-xe                       # 仅检查 overlay 配置是否满足 scripts/kvm-compat-xe.json
-make dist-xe RELEASE_VERSION=v23    # 下载 WhateverXe + AMFIAnchor，过 ocvalidate 和契约，产出 dist/OpenCore-v23-xe.iso
+# 仅检查 overlay 配置（同时校验 MacBookPro16,2 与 Macmini8,1 两种 SMBIOS 及 USB 映射）
+make check-xe
+
+# 默认构建（MacBookPro16,2，覆盖 Big Sur → macOS 26 Tahoe）
+make dist-xe RELEASE_VERSION=v23
+
+# 如仅面向 Big Sur → macOS 15 Sequoia 纯桌面场景，可切换为 Macmini8,1：
+make dist-xe RELEASE_VERSION=v23 XE_SMBIOS=Macmini8,1
+# 或直接调用脚本：
+./scripts/package-release.sh --variant xe --xe-smbios Macmini8,1 --version v23
 ```
 
 打包脚本会自动：
@@ -96,7 +114,7 @@ make dist-xe RELEASE_VERSION=v23    # 下载 WhateverXe + AMFIAnchor，过 ocval
 4. 用**目标版本 `ocvalidate`** + `scripts/check-kvm-compat.py --contract scripts/kvm-compat-xe.json` 双重校验；
 5. 输出 `dist/OpenCore-<tag>-xe.iso`、`dist/OpenCore-<tag>-xe.iso.gz`、`dist/OpenCoreEFIFolder-<tag>-xe.zip`、`dist/release-notes-xe.md`、`dist/SHA256SUMS-xe`。
 
-GitHub Actions：进入 **Actions → Release → Run workflow**，勾选 **`include_xe`**（建议同时勾选 **`draft`** 先做实测）即可在同一次构建中额外产出并附带 `-xe` 资产；不勾选时默认只构建标准版。
+GitHub Actions：进入 **Actions → Release → Run workflow**，勾选 **`include_xe`**（并可按需选择 `xe_smbios`：`MacBookPro16,2` 或 `Macmini8,1`，建议同时勾选 **`draft`** 先做实测）即可在同一次构建中额外产出并附带 `-xe` 资产；不勾选时默认只构建标准版。
 
 ## 4. PVE 9.2 + i5-13400 分阶段操作指南
 
@@ -146,7 +164,7 @@ GitHub Actions：进入 **Actions → Release → Run workflow**，勾选 **`inc
 ### 阶段 1：先用标准版 ISO + 虚拟显卡把系统装稳并留后路
 
 **强烈建议**不要在全新安装阶段就直接开核显直通：
-1. 先用标准版 `OpenCore-<tag>.iso` + `vga: vmware`（或 `std`）把目标 macOS（例如 Sequoia `15.8.x` 或配合 `iMac20,1` 的 Tahoe `26.7+`）完整安装到桌面；
+1. 先用标准版 `OpenCore-<tag>.iso` + `vga: vmware`（或 `std`）把目标 macOS（例如 Sequoia `15.8.x` 或 Tahoe `26.7+`）完整安装到桌面；
 2. 在 macOS 内开启 **系统设置 → 通用 → 共享 → 远程登录（SSH）** 和 **屏幕共享（VNC）**——这样即使后续直通核显出现黑屏，你仍能通过 SSH 直接捞 `ioreg` 日志排错，而不是盲猜；
 3. 在 PVE 里为这台 VM 打一个快照，并把标准版 OpenCore ISO 留在 ISO 存储里随时用于回滚。
 
