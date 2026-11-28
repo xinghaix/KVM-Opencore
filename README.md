@@ -1,171 +1,172 @@
 # KVM-Opencore
 
-**Language:** [中文](README.zh-CN.md) · English
+**语言：** 中文 · [English](README.en.md)
 
-OpenCore images for QEMU/KVM. Upstream OpenCore targets real Macs and Hackintoshes. This tree freezes the QEMU + OVMF + q35 settings that keep a guest booting, and refuses to ship an upgrade until that contract still holds.
+QEMU/KVM 专用的 OpenCore 镜像。官方 OpenCore 只保证真机/Hackintosh，本仓库把 **QEMU + OVMF + q35** 上不能乱改的引导项写成契约，升级时必须先对照变更再打包。
 
-This repository is a **clone** of [thenickdude/KVM-Opencore](https://github.com/thenickdude/KVM-Opencore) (which itself continues [Leoyzen/KVM-Opencore](https://github.com/leoyzen/KVM-Opencore)). It is not a new upstream project. The local additions are custom QEMU/KVM configuration, an automated release workflow, and the upgrade/compatibility checks described below.
+本仓库只是 [thenickdude/KVM-Opencore](https://github.com/thenickdude/KVM-Opencore) 的**克隆**（其源头是 [Leoyzen/KVM-Opencore](https://github.com/Leoyzen/KVM-Opencore)），不是新的上游项目。这里只加了自己的 QEMU/KVM 自定义配置、自动发版工作流，以及下文的升级/兼容性检查。
 
-Release ISOs attach as a CD-ROM (practice aligned with [LongQT-sea/OpenCore-ISO](https://github.com/LongQT-sea/OpenCore-ISO)). Hardware-specific VM settings — Proxmox OS Type Other, USB 3, Navi / RX 6600 XT, newer Intel CPUs — are in [docs/hardware.md](docs/hardware.md). Those are hypervisor edits, not silent changes to the shared `config.plist`.
+Release ISO 按 CD-ROM 挂载（做法参考 [LongQT-sea/OpenCore-ISO](https://github.com/LongQT-sea/OpenCore-ISO)）。Proxmox OS Type 选 Other、USB 3、Navi / RX 6600 XT、较新的 Intel CPU 等，写在 [docs/hardware.md](docs/hardware.md)。那些是虚拟机侧的修改，不会偷偷改共用的 `config.plist`。
 
-## What this is
+## 这是什么
 
-GitHub Actions downloads official [acidanthera](https://github.com/acidanthera) RELEASE zips, overlays this tree's QEMU/KVM `config.plist`, ACPI, and custom kexts, runs the **matching** `ocvalidate`, then enforces `scripts/kvm-compat.json` before publishing:
+GitHub Actions 下载 [acidanthera](https://github.com/acidanthera) 的官方 RELEASE 包，叠上本仓库的 `EFI/OC/config.plist`、ACPI 和自定义 kext，用**同一版本**的 `ocvalidate` 校验，再跑 `scripts/kvm-compat.json` 契约检查，最后发布：
 
-- `OpenCore-<tag>.iso` — real ISO 9660 + UEFI El Torito image. Upload it to the ISO store and attach it as a **CD-ROM**. No disk conversion.
-- `OpenCore-<tag>.iso.gz` — the same ISO, gzipped
-- `OpenCoreEFIFolder-<tag>.zip` — raw `EFI/` folder
-- `upgrade-review.md` — official changelog excerpt from the **pinned OpenCore version to the version in this build**
+- `OpenCore-<tag>.iso` — 真正的 ISO 9660 + UEFI El Torito 光盘。上传到 ISO 存储后按 **CD-ROM** 挂载，不用改成硬盘。
+- `OpenCore-<tag>.iso.gz` — 同一张 ISO 的 gzip 压缩包
+- `OpenCoreEFIFolder-<tag>.zip` — 现成的 `EFI/`
+- `upgrade-review.md` — **当前钉住的 OpenCore → 这次构建目标版本** 的官方 Changelog 摘录
 - `Configuration.pdf` / `SHA256SUMS`
 
-Maintained for Catalina / Big Sur / Monterey / Ventura. Newer macOS is not implied; follow the upgrade process below first.
+当前镜像按 Catalina / Big Sur / Monterey / Ventura 方向维护（`CryptexFixup` / Penryn / FileVault 补丁的 `MaxKernel` 已放宽至 `25.99.99` 以覆盖 Sonoma / Sequoia / Tahoe）。默认 SMBIOS `iMacPro1,1` 最高支持到 **macOS 15 Sequoia（`15.8`）**；如需引导 **macOS 26 Tahoe**，还需要在私有配置里更换更新的 SMBIOS（如 `MacPro7,1` 或 `iMac20,1`）。更新的系统仍需按流程先在虚拟机实测。
 
-## Why a binary bump is not an upgrade
+## 为什么不能只换核心
 
-`package-release.sh` swaps official binaries. It does **not** understand the semantic delta between 1.0.7 and 1.0.8. A newer core can:
+`package-release.sh` 换的是官方二进制，**不会**自动理解 1.0.8 到 1.0.9 之间改了什么。新版可能：
 
-- Add required `config.plist` keys; missing ones fail `ocvalidate`
-- **Change recommended values** for keys we already have — sometimes faster, sometimes a brick
-- Ship Sample defaults that are fine on real Macs and fatal on KVM (`Vault=Secure`, `SecureBootModel=Default`, `SetupVirtualMap=true`, `ClearTaskSwitchBit=true`)
-- Change VirtIO / boot-device / SMBIOS / CPU behaviour so the guest will not boot
-- Reload Bluetooth kexts with the wrong `MinKernel`/`MaxKernel` and bring back the 20-minute boots fixed in v21
+- 新增 `config.plist` 键，缺了 `ocvalidate` 直接失败
+- 旧键的**官方推荐值**变了：有的能提升虚拟机性能或修已有问题，有的跟了就会砖掉 KVM
+- Sample 默认值对真机合适、对 KVM 是致命的（例如 `Vault=Secure`、`SecureBootModel=Default`、`SetupVirtualMap=true`、`ClearTaskSwitchBit=true`）
+- 改 VirtIO / 引导设备 / SMBIOS / CPU 行为，虚拟机进不了系统
+- kext 的 `MinKernel`/`MaxKernel` 写错会再次出现开机十几分钟（v21 修过的蓝牙问题）
 
-So an upgrade is a fixed process. It is not “set `opencore_version` to latest and click Run workflow”, and it is also **not** locking every old value forever and missing official fixes.
+所以升级是固定流程，不是“把 `opencore_version` 改成 latest 再点 Run workflow”，也**不是**永远锁死旧值、错过官方修 bug。
 
-## New keys and changed recommended values
+## 新参数和旧参数新值：三类处理
 
-`review-upgrade.py` compares the target `Sample.plist` and classifies every delta. The packager **never** overwrites an existing value.
+`review-upgrade.py` 会对照目标版 `Sample.plist`，把差异分成三类。打包脚本**不会**自动改已有值。
 
-| Class | What to do |
+| 类型 | 怎么处理 |
 | --- | --- |
-| **New keys** | Pick a KVM default and commit it to `EFI/OC/config.plist`. Sample is only a hint. If Sample is unsafe, lock our value in `scripts/kvm-compat.json`. |
-| **Locked keys** | Do not follow Sample. Examples: `DummyPowerManagement=true`, `SetupVirtualMap=false`, `Vault=Optional`. Edit the contract only when KVM policy itself changes. |
-| **Unlocked value changes** | These are the performance/bugfix candidates. Read the changelog, patch `config.plist`, test with the old disk still attached, commit only if it helps. |
+| **新键** | 必须单独决定 KVM 默认值，写进 `EFI/OC/config.plist`。Sample 默认值只能当参考。若 Sample 不安全，把我们的值锁进 `scripts/kvm-compat.json`。 |
+| **契约锁死的旧键** | 即使 Sample 改了也不跟。例如 `DummyPowerManagement=true`、`SetupVirtualMap=false`、`Vault=Optional`。只有有意改变 KVM 策略时才改契约。 |
+| **未锁死、但和 Sample 不一致的旧键** | 这才是性能或修问题的候选。对照 Changelog，改 `config.plist`，用旧盘做回滚测虚拟机，确认有益再提交。 |
 
-Examples versus OpenCore 1.0.7 Sample:
+当前相对 OpenCore 1.0.8 Sample 的例子：
 
-- Locked for installer CDs: `FixupAppleEfiImages=true`, `DmgLoading=Any`, `UnblockFsConnect=true`.
-- Do not follow Sample: `SetupVirtualMap`, `SecureBootModel`, `Vault`, `Timeout`, `DummyPowerManagement`.
-- Not performance knobs: MLB / ROM / serial / UUID.
+- 为安装光盘锁死：`FixupAppleEfiImages=true`、`DmgLoading=Any`、`UnblockFsConnect=true`。
+- 不要跟 Sample：`SetupVirtualMap`、`SecureBootModel`、`Vault`、`Timeout`、`DummyPowerManagement`。
+- 不要当性能项：MLB / ROM / 序列号 / UUID。
 
-## Required upgrade process
+## 升级必备流程（按顺序）
 
-Do these in order. A failed contract check must not be published.
+不要跳步。契约检查失败的包**不准发正式版**。
 
-1. **Read the delta**
+1. **看当前钉住的版本和上游最新版差了什么**
 
    ```bash
    python3 scripts/review-upgrade.py --to latest
    ```
 
-   This compares `OPENCORE_VERSION` in `scripts/component-versions.env` to the latest official tag.
-   Read every **`[KVM]`** line and the three Sample-delta tables, then the official [Changelog](https://github.com/acidanthera/OpenCorePkg/blob/master/Docs/Changelog.md) and [Differences](https://dortania.github.io/OpenCore-Install-Guide/differences.html).
+   默认从 `scripts/component-versions.env` 的 `OPENCORE_VERSION` 比到官方最新 tag。
+   先读输出里所有 **`[KVM]`** 行和三张 Sample 对照表，再打开官方 [acidanthera/OpenCorePkg Changelog](https://github.com/acidanthera/OpenCorePkg/blob/master/Changelog.md) 和 [Differences](https://dortania.github.io/OpenCore-Install-Guide/differences.html)。
 
-2. **Handle the three plist classes. Never paste Sample.plist over this config.**
+2. **按三类处理 plist，禁止整份粘贴 Sample.plist**
 
-   `scripts/ensure_oc_config.py` adds **missing** keys only.
-   Then use the three tables from `review-upgrade.py`: commit new keys, keep locked values, evaluate candidate value changes one by one.
-   Do not leave new keys only in the packager’s temp directory.
+   用 `scripts/ensure_oc_config.py` 只补**缺失**键。
+   然后打开 `review-upgrade.py` 的三张表：新键写进仓库；锁定键保持；候选键逐条评估（该修的修，该提升的提升）。
+   不要只把新键留在打包临时目录。
 
-3. **Run the contract check**
+3. **跑契约检查**
 
    ```bash
    python3 scripts/check-kvm-compat.py EFI/OC/config.plist
    make check
    ```
 
-   The contract lives in `scripts/kvm-compat.json` and at least includes:
+   契约在 `scripts/kvm-compat.json`，至少包括：
 
-   | Key | Required value | Why |
+   | 项 | 必须值 | 原因 |
    | --- | --- | --- |
-   | `DummyPowerManagement` | `true` | QEMU has no real SMC |
-   | `ProvideCurrentCpuInfo` | `true` | host-passthrough / Penryn topology |
-   | `SetApfsTrimTimeout` | `0` | TRIM on virtual disks is extremely slow at boot |
-   | `SetupVirtualMap` | `false` | Breaks boot on many OVMF firmwares |
-   | `ClearTaskSwitchBit` | `false` | Hyper-V only |
-   | `SecureBootModel` | `Disabled` | Virtual SMBIOS is not a real Mac |
-   | `Vault` | `Optional` | Sample `Secure` bricks this image |
-   | `Timeout` | `0` | Non-zero can make the installer re-enter itself |
-   | `SystemProductName` | `iMacPro1,1` | Default SMBIOS for this image |
-   | `Cpuid1Data` | Penryn `54060500…` | Makes macOS accept the virtual CPU |
-   | `BrcmBluetoothInjector` MaxKernel | `20.99.99` | Loading on Monterey+ caused 20-minute boots |
-   | `VirtualSMC` | **disabled** | This image uses DummyPowerManagement |
-   | `CryptexFixup` | enabled | Required for Ventura+ on hosts without AVX2 |
+   | `DummyPowerManagement` | `true` | QEMU 没有真 SMC |
+   | `ProvideCurrentCpuInfo` | `true` | host-passthrough / Penryn 拓扑 |
+   | `SetApfsTrimTimeout` | `0` | 虚拟盘开机 TRIM 极慢 |
+   | `SetupVirtualMap` | `false` | 不少 OVMF 上会无法引导 |
+   | `ClearTaskSwitchBit` | `false` | 那是 Hyper-V 开关 |
+   | `SecureBootModel` | `Disabled` | 虚拟 SMBIOS 不是真机 |
+   | `Vault` | `Optional` | Sample 的 `Secure` 会砖掉镜像 |
+   | `Timeout` | `0` | 非 0 时安装器可能套娃 |
+   | `SystemProductName` | `iMacPro1,1` | 本镜像默认机型 |
+   | `Cpuid1Data` | Penryn `54060500…` | 让 macOS 接受虚拟 CPU |
+   | `BrcmBluetoothInjector` MaxKernel | `20.99.99` | Monterey+ 加载会开机极慢 |
+   | `VirtualSMC` | **关闭** | 这里用 DummyPowerManagement |
+   | `CryptexFixup` | 开启 | 无 AVX2 的宿主机跑 Ventura+ |
 
-4. **Validate with the target `ocvalidate`**, never an older configurator.
+4. **用目标版本的 ocvalidate，不要用旧的**
 
-   An old tool will not see new keys and will not enforce new rules.
+   旧 Configurator / 旧 `ocvalidate` 看不出新键，也放不过新规则。
 
-5. **Ship a draft and keep the previous OpenCore disk** for rollback.
+5. **先 draft，旧盘留着当回滚**
 
    ```bash
    ./scripts/package-release.sh --version v23 --opencore 1.0.8
    ```
 
-   Or tick **draft** in Actions. Keep the previous OpenCore disk attached; switch back if the new one fails. Do not delete it first.
+   或在 Actions 里勾选 **draft**。虚拟机同时留着上一块 OpenCore 盘；新盘失败就改回旧盘，不要先删。
 
-6. **Smoke-test at least these three**
+6. **最少要测这三条**
 
-   - OpenCanopy picker appears
-   - Installed macOS reaches the desktop
-   - Recovery/installer still works if you use them
+   - OpenCanopy 菜单能出来
+   - 已安装的 macOS 能进桌面
+   - 你如果用恢复/安装器，两条路都还在
 
-7. **Then** bump `scripts/component-versions.env` and publish.
+7. **通过后再改钉住的版本并正式发版**
 
-   Commit the pin, then Run workflow. Do not use `use_latest` as the normal upgrade path.
-   Re-run with **overwrite** to replace the same tag.
+   编辑 `scripts/component-versions.env`，提交，再 Run workflow（不要开 `use_latest` 当常规升级）。
+   同一 tag 重打用 **overwrite**。
 
-8. **Change `scripts/kvm-compat.json` only when the KVM behaviour is intentionally changing.**
+8. **契约本身变了才改 `kvm-compat.json`**
 
-   Document why in the docs / review. Do not edit the contract just to make the check green.
+   那是有意修改 KVM 行为，必须在文档 / review 里写原因，不能为了让检查变绿就改契约。
 
-## Publishing (after the review)
+## 发版（已经升级评估过之后）
 
-GitHub → **Actions → Release → Run workflow**:
+GitHub → **Actions → Release → Run workflow**：
 
-- `release_version`: e.g. `v23`
-- `opencore_version`: a concrete tag such as `1.0.7`. Do not use `latest` for a normal upgrade
-- Re-run the same tag with **overwrite**
+- `release_version`：例如 `v23`
+- `opencore_version`：具体 tag，例如 `1.0.8`。常规升级不要填 `latest`
+- 同一 tag 重打：打开 **overwrite**
 
-Or:
+也可以：
 
 ```bash
 git tag v23
 git push origin v23
 ```
 
-Locally (no Xcode):
+本地（不需要 Xcode）：
 
 ```bash
-make review          # pinned core → upstream latest
-make check           # KVM contract
-./scripts/package-release.sh --version v23 --opencore 1.0.7
+make review                         # 看当前 pin → 上游 latest
+make check                          # KVM 契约
+make dist RELEASE_VERSION=v23       # 调用 scripts/package-release.sh（等价 make package / make ci-dist）
 ```
 
-Source builds on macOS remain `make` / `make dist RELEASE_VERSION=v23`. Run `make review` and `make check` first.
+`src/*` submodule 仍停在上游 `v21`（OpenCore 0.9.9），已归档至 `make legacy-dist`（仅打旧式 GPT `.dmg`，不是光盘 ISO）。日常发版一律使用 `make dist` / `scripts/package-release.sh`。`OcBinaryData` 已在 `scripts/component-versions.env` 中按 commit 钉住；因镜像未启用 `AudioDxe.efi`，默认省略约 7 MiB 的 `Resources/Audio`（可通过 `INCLUDE_AUDIO_RESOURCES=true` 开启），让 FAT16 El Torito ESP 稳稳留出 32 MiB 边界余量。
 
-## VM notes
+## 虚拟机侧注意
 
-- Releases from this workflow are real CDs. In Proxmox: upload `OpenCore-<tag>.iso` to the ISO storage and attach it as a CD-ROM. In QEMU: `-cdrom OpenCore-<tag>.iso`. Do not import it as a hard disk.
-- **macOS installer ISOs from [macos-iso-builder](https://github.com/LongQT-sea/macos-iso-builder) / [mkmaciso](https://github.com/LongQT-sea/mkmaciso)** are not ISO 9660. They are UDF + Apple Partition Map + HFS+ (`hdiutil makehybrid -hfs -udf`). Linux `isoinfo` will say they are not ISO 9660; that is expected. Detection stays on the OpenCore 1.0.7 bless scanner (`BlessOverride` plus the built-in `\System\Library\CoreServices\boot.efi` path), not custom `Misc.Entries` device paths:
-  - `\.IABootFiles\boot.efi` and `\com.apple.recovery.boot\boot.efi` (createinstallmedia / recovery)
-  - `Install macOS *.app\Contents\SharedSupport\BaseSystem.dmg` if that file exists on a mounted volume
-  - `DmgLoading=Any` so those DMGs are not dropped when `SecureBootModel=Disabled`
-  If the picker is still empty, attach the **installer** as a disk so APM uses 512-byte sectors (`qm set 105 --sata0 local:iso/macOS_Sonoma_14.8.8.iso,media=disk`). Keep this OpenCore ISO as CD-ROM. Then Reset NVRAM (or delete `efidisk0`) so leftover LongQT `Boot####` entries do not mask the scan.
-- Create the VM as **OS Type = Other**. That is required for reliable USB 3 passthrough; it is not an OpenCore plist key. Details: [docs/hardware.md](docs/hardware.md).
-- Older thenickdude releases (`OpenCore-v21.iso` and earlier) were GPT disk images with an `.iso` name. Those still need to be attached as disks.
-- Stock OVMF is enough; no patched firmware is required.
-- Default QEMU CPU in `libvirt.xml` is still Penryn. On a modern Intel host, `host-passthrough` is faster only if you also clear the Penryn `Cpuid1Data` spoof in a **private** config. 12th-gen and newer hybrid CPUs often need P-cores only, or a named model such as Skylake-Client. See [docs/hardware.md](docs/hardware.md).
-- RX 6600 XT / other Navi: add `agdpmod=pikera` yourself. It is not in the shared ISO (it breaks Polaris).
+- 本仓库工作流打出来的是真正的光盘。Proxmox：把 `OpenCore-<tag>.iso` 传到 ISO 存储，按 CD-ROM 挂上即可。QEMU：`-cdrom OpenCore-<tag>.iso`。不要当成硬盘导入。
+- **登录 Apple 服务前务必重新生成 SMBIOS**：仓库里的 `MLB` / `SystemSerialNumber` / `SystemUUID` / `ROM` 是公开共享占位值，登录 Apple ID / iCloud / iMessage 前必须在私有副本中重新生成。
+- **[LongQT-sea/macos-iso-builder](https://github.com/LongQT-sea/macos-iso-builder)（`mkmaciso`）打出来的 macOS 安装 ISO 不是 ISO 9660**，而是 UDF + Apple 分区图 + HFS+（`hdiutil makehybrid -hfs -udf`）。Linux 上 `isoinfo` 报“不是 ISO 9660”是正常的。识别仍走 OpenCore 1.0.8 官方 bless 扫描（`BlessOverride` + 内置的 `\System\Library\CoreServices\boot.efi`），不用 `Misc.Entries` 设备路径：
+  - `\.IABootFiles\boot.efi` 和 `\com.apple.recovery.boot\boot.efi`（createinstallmedia / 恢复分区）
+  - 已挂载卷上若存在 `Install macOS *.app\Contents\SharedSupport\BaseSystem.dmg` 也会被扫到
+  - `DmgLoading=Any`，避免 `SecureBootModel=Disabled` 时把这些 DMG 丢掉
+  若菜单里还是没有安装器，把**安装 ISO**改成磁盘挂载，让 APM 按 512 字节扇区解析：`qm set 105 --sata0 local:iso/macOS_Sonoma_14.8.8.iso,media=disk`。OpenCore 本身继续按 CD-ROM 挂。然后 Reset NVRAM（或删掉 `efidisk0`），避免 LongQT 留下的 `Boot####` 掩盖真实扫描结果。
+- 创建虚拟机时 **OS Type 选 Other**。USB 3 直通要靠这一项，它不是 OpenCore 的 plist 键。详见 [docs/hardware.md](docs/hardware.md)。
+- thenickdude 的旧版（`OpenCore-v21.iso` 及更早）仍是 GPT 磁盘改了扩展名，那些还是要按硬盘挂。
+- 固件用原版 OVMF 即可，不必再打补丁。
+- `libvirt.xml` 默认仍是 Penryn。较新的 Intel 宿主要用 `host-passthrough` 才更强，但必须在**自己的** config 里清掉 Penryn 的 `Cpuid1Data` 伪装。12 代及更新的大小核往往只能绑 P 核，或改用 Skylake-Client 这类具名型号。见 [docs/hardware.md](docs/hardware.md)。
+- RX 6600 XT 等 Navi：自己加 `agdpmod=pikera`。共用 ISO 不加（会搞坏 Polaris）。
 
-## Acknowledgments
+## 感谢
 
-This tree would not exist without the projects it clones and the docs it borrowed:
+没有下面这些上游项目，就不会有这个克隆仓库：
 
-- [Leoyzen/KVM-Opencore](https://github.com/leoyzen/KVM-Opencore) — original QEMU/KVM OpenCore image and ACPI/libvirt layout.
-- [thenickdude/KVM-Opencore](https://github.com/thenickdude/KVM-Opencore) — source clone: build system, release numbering, and the QEMU/KVM `config.plist` this repo still ships.
-- [LongQT-sea/OpenCore-ISO](https://github.com/LongQT-sea/OpenCore-ISO), [macos-iso-builder](https://github.com/LongQT-sea/macos-iso-builder), and [qemu-cpu-guide](https://github.com/LongQT-sea/qemu-cpu-guide) — real CD-ROM ISO packaging, hybrid installer ISOs, Proxmox usage, and the Skylake-vs-`host` CPU discussion.
-- [acidanthera](https://github.com/acidanthera) — OpenCore, Lilu, WhateverGreen, and the other RELEASE binaries.
-- [Dortania](https://dortania.github.io/) — OpenCore Install Guide and GPU Buyers Guide (including Navi / `agdpmod=pikera`).
-- [kholia/OSX-KVM](https://github.com/kholia/OSX-KVM) — QEMU USB/xHCI (`msi=off`) patterns.
-- [Nick Sherlock](https://www.nicksherlock.com/) — Proxmox macOS guides (OS Type Other, `ProvideCurrentCpuInfo`, USB 3).
+- [Leoyzen/KVM-Opencore](https://github.com/Leoyzen/KVM-Opencore) — 最初的 QEMU/KVM OpenCore 镜像，以及 ACPI / libvirt 布局。
+- [thenickdude/KVM-Opencore](https://github.com/thenickdude/KVM-Opencore) — 本仓库的来源：构建系统、发行编号，以及现在仍在用的 QEMU/KVM `config.plist`。
+- [LongQT-sea/OpenCore-ISO](https://github.com/LongQT-sea/OpenCore-ISO)、[LongQT-sea/macos-iso-builder](https://github.com/LongQT-sea/macos-iso-builder)（`mkmaciso`）与 [LongQT-sea/qemu-cpu-guide](https://github.com/LongQT-sea/qemu-cpu-guide) — 真正的 CD-ROM ISO、混合安装 ISO、Proxmox 用法，以及 Skylake 和 `host` 怎么选。
+- [acidanthera/OpenCorePkg](https://github.com/acidanthera/OpenCorePkg)、[acidanthera/Lilu](https://github.com/acidanthera/Lilu)、[acidanthera/WhateverGreen](https://github.com/acidanthera/WhateverGreen)、[acidanthera/VirtualSMC](https://github.com/acidanthera/VirtualSMC)、[acidanthera/AppleALC](https://github.com/acidanthera/AppleALC)、[acidanthera/BrcmPatchRAM](https://github.com/acidanthera/BrcmPatchRAM)、[acidanthera/CryptexFixup](https://github.com/acidanthera/CryptexFixup) 与 [acidanthera/OcBinaryData](https://github.com/acidanthera/OcBinaryData) — OpenCore、核心 kext 与 OpenCanopy 资源的官方 RELEASE。
+- [dortania/OpenCore-Install-Guide](https://github.com/dortania/OpenCore-Install-Guide)、[dortania/GPU-Buyers-Guide](https://github.com/dortania/GPU-Buyers-Guide) 与 [dortania/OpenCore-Legacy-Patcher](https://github.com/dortania/OpenCore-Legacy-Patcher) — OpenCore 安装指南、显卡购买指南（含 Navi / `agdpmod=pikera`）及 APFS FileVault 补丁来源。
+- [kholia/OSX-KVM](https://github.com/kholia/OSX-KVM) — QEMU USB/xHCI（`msi=off`）写法。
+- [Nick Sherlock (nicksherlock.com)](https://www.nicksherlock.com/) — Proxmox 上的 macOS 教程（OS Type Other、`ProvideCurrentCpuInfo`、USB 3）。

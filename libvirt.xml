@@ -58,6 +58,14 @@
   <on_crash>restart</on_crash>
   <devices>
     <emulator>/usr/local/sbin/qemu</emulator>
+    <!-- Releases from v22+ are real UEFI El Torito CD-ROM ISOs. Attach as a CD-ROM:
+    <disk type='file' device='cdrom'>
+      <driver name='qemu' type='raw'/>
+      <source file='/path/to/OpenCore-v23.iso'/>
+      <target dev='hdd' bus='sata'/>
+      <readonly/>
+    </disk>
+    The disk block below is only for legacy GPT disk images (v21 and earlier) or a custom qcow2 ESP. -->
     <disk type='file' device='disk'>
       <driver name='qemu' type='qcow2' cache='writeback' io='threads'/>
       <source file='/mnt/user/domains/Catalina/opencore.beta.qcow2'/>
