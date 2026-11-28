@@ -6,6 +6,7 @@ EFI/OC/Drivers/OpenCanopy.efi
 EFI/OC/Drivers/OpenPartitionDxe.efi
 EFI/OC/Drivers/ResetNvramEntry.efi
 EFI/OC/Drivers/ToggleSipEntry.efi
+EFI/OC/Drivers/apfs_aligned.efi
 EFI/OC/Kexts/Lilu.kext
 EFI/OC/Kexts/AppleALC.kext
 EFI/OC/Kexts/WhateverGreen.kext
@@ -17,6 +18,7 @@ EFI/OC/Kexts/BrcmFirmwareData.kext
 EFI/OC/Kexts/BrcmPatchRAM2.kext
 EFI/OC/Kexts/BrcmPatchRAM3.kext
 EFI/OC/Kexts/CryptexFixup.kext
+EFI/OC/Kexts/RestrictEvents.kext
 EFI/OC/Tools/Shell.efi
 EFI/OC/Tools/ResetSystem.efi
 EFI/OC/Resources

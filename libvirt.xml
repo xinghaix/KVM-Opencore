@@ -137,7 +137,18 @@
       <master startport='4'/>
       <address type='pci' domain='0x0000' bus='0x00' slot='0x07' function='0x2'/>
     </controller>
-    <!-- Make sure you put your nic in bus 0x0 and slot 0x0y(y is numeric), this will make nic built-in and apple-store work-->
+    <!-- Make sure you put your nic in bus 0x00 and slot 0x0y (y is numeric) so macOS marks it built-in for Apple services / App Store.
+         WARNING: e1000-82545em is obsolete and dropped on newer macOS (including macOS 26 Tahoe).
+         Recommended replacements (keep bus='0x00' and a numeric slot):
+           - virtio-net-pci (libvirt: <model type='virtio'/>) — native in macOS 11 Big Sur through macOS 26 Tahoe
+           - vmxnet3        (libvirt: <model type='vmxnet3'/>) — native in macOS 10.11 through macOS 26 Tahoe
+         Example:
+         <interface type='bridge'>
+           <mac address='52:54:00:3e:21:a2'/>
+           <source bridge='br0.100'/>
+           <model type='virtio'/>
+           <address type='pci' domain='0x0000' bus='0x00' slot='0x05' function='0x0'/>
+         </interface> -->
     <interface type='bridge'>
       <mac address='52:54:00:3e:21:a2'/>
       <source bridge='br0.100'/>
@@ -156,11 +167,15 @@
       <target type='virtio' name='org.qemu.guest_agent.0'/>
       <address type='virtio-serial' controller='0' bus='0' port='1'/>
     </channel>
+    <!-- NOTE (macOS 26 Tahoe): usb-tablet can cause random cursor freezes on Tahoe 26.
+         Switch to virtio-tablet (<input type='tablet' bus='virtio'/>, QEMU virtio-tablet-pci)
+         or use USB controller / device passthrough instead. -->
     <input type='tablet' bus='usb'>
       <alias name='input0'/>
       <address type='usb' bus='0' port='1'/>
     </input>
-    <!-- Mouse sets to usb will make unexpected behaviors when using VNC, so we use ps2 here.-->
+    <!-- Mouse set to usb can cause unexpected behavior over VNC, so PS/2 is listed here.
+         NOTE: PS/2 mouse/keyboard inputs require enabling VoodooPS2Controller.kext (disabled by default in config.plist) if relied upon. -->
     <input type='mouse' bus='ps2'>
       <alias name='input1'/>
     </input>
@@ -200,12 +215,15 @@
   </devices>
   <qemu:commandline>
     <qemu:arg value='-cpu'/>
-    <!-- Conservative default. For USB 3, Navi/6600 XT, and 12th-gen+ Intel see docs/hardware.md -->
-    <qemu:arg value='Penryn,vendor=GenuineIntel,+hypervisor,+invtsc,kvm=on,+fma,+avx,+avx2,+aes,+ssse3,+sse4_2,+popcnt,+sse4a,+bmi1,+bmi2'/>
-    <!-- host-passthrough: also clear Kernel/Emulate Cpuid1Data+Mask in a private config.plist -->
-    <!-- <qemu:arg value='host,vendor=GenuineIntel,+hypervisor,+invtsc,kvm=on,+fma,+avx,+avx2,+aes,+ssse3,+sse4_2,+popcnt,+sse4a,+bmi1,+bmi2'/> -->
-    <!-- Safer named model (LongQT-sea default is Skylake-Client-v4); use on AMD hosts or hybrid Intel -->
-    <!-- <qemu:arg value='Skylake-Client,vendor=GenuineIntel,+hypervisor,+invtsc,kvm=on,+fma,+avx,+avx2,+aes,+ssse3,+sse4_2,+popcnt,+sse4a,+bmi1,+bmi2'/> -->
+    <!-- Conservative Penryn fallback (older/non-AVX2 configs; relies on CryptexFixup on Ventura through Tahoe 26).
+         RECOMMENDED for macOS 13 Ventura through macOS 26 Tahoe (including AMD hosts and 12th-gen+ hybrid Intel):
+         switch to Skylake-Client or Skylake-Client-v4 (with AVX2) below. See docs/hardware.md. -->
+    <qemu:arg value='Penryn,vendor=GenuineIntel,+hypervisor,+invtsc,kvm=on,+fma,+avx,+avx2,+aes,+ssse3,+sse4_2,+popcnt,+bmi1,+bmi2'/>
+    <!-- Recommended AVX2 named model for Ventura through Tahoe 26 (LongQT-sea default is Skylake-Client-v4; works on AMD and hybrid Intel hosts): -->
+    <!-- <qemu:arg value='Skylake-Client,vendor=GenuineIntel,+hypervisor,+invtsc,kvm=on,vmware-cpuid-freq=on,+fma,+avx,+avx2,+aes,+ssse3,+sse4_2,+popcnt,+bmi1,+bmi2'/> -->
+    <!-- <qemu:arg value='Skylake-Client-v4,vendor=GenuineIntel,+invtsc,kvm=on,vmware-cpuid-freq=on'/> -->
+    <!-- host-passthrough (supported non-hybrid Intel hosts): also clear Kernel/Emulate Cpuid1Data+Mask in a private config.plist -->
+    <!-- <qemu:arg value='host,vendor=GenuineIntel,+hypervisor,+invtsc,kvm=on,+fma,+avx,+avx2,+aes,+ssse3,+sse4_2,+popcnt,+bmi1,+bmi2'/> -->
     <!-- USB 3 passthrough: add -global nec-usb-xhci.msi=off and Proxmox ostype=other -->
   </qemu:commandline>
 </domain>

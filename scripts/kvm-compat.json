@@ -5,6 +5,15 @@
     "Monterey",
     "Ventura"
   ],
+  "macos_target": [
+    "Catalina 10.15.1+",
+    "Big Sur",
+    "Monterey",
+    "Ventura",
+    "Sonoma",
+    "Sequoia",
+    "Tahoe 26"
+  ],
   "settings": [
     {
       "path": ["Kernel", "Emulate", "DummyPowerManagement"],
@@ -133,6 +142,12 @@
       "why_zh": "部分 OVMF 不会给 ATAPI/光盘接文件系统。要认出 mkmaciso 混合安装光盘必须打开。"
     },
     {
+      "path": ["UEFI", "APFS", "EnableJumpstart"],
+      "equals": true,
+      "why_en": "OpenCore gates GlobalConnect and JumpstartHotPlug inside EnableJumpstart; keep true by default so PCI-passthrough NVMe detection works (Tahoe FileVault 2 users disable it together with enabling apfs_aligned.efi).",
+      "why_zh": "OpenCore 将 GlobalConnect 与 JumpstartHotPlug 严格放在 EnableJumpstart 分支内；默认保持 true 以保证直通 NVMe 检测正常（Tahoe FileVault 2 用户需将其设为 false 并启用 apfs_aligned.efi）。"
+    },
+    {
       "path": ["UEFI", "APFS", "GlobalConnect"],
       "equals": true,
       "why_en": "PCI-passthrough NVMe shows up as a late device on OVMF. Full connect is required before APFS jumpstart can expose Macintosh HD.",
@@ -152,9 +167,9 @@
     },
     {
       "path": ["PlatformInfo", "Generic", "SystemProductName"],
-      "equals": "iMacPro1,1",
-      "why_en": "Default KVM SMBIOS for this image. Changing it needs a matching ROM/MLB/serial.",
-      "why_zh": "本镜像默认 SMBIOS。改机型必须同步改 ROM/MLB/序列号。"
+      "equals": "MacPro7,1",
+      "why_en": "Default KVM SMBIOS for native Catalina 10.15.1 through macOS 26 Tahoe support on Xeon/dGPU guests without an Intel iGPU. Changing it requires matching ROM/MLB/serial and updating USBPorts/AGPMInjector.",
+      "why_zh": "本镜像默认 SMBIOS，在 Xeon/独立显卡 KVM 客户机上原生支持 Catalina 10.15.1 至 macOS 26 Tahoe（无需 Intel 核显）。改机型必须同步改 ROM/MLB/序列号，并更新 USBPorts/AGPMInjector。"
     },
     {
       "path": ["PlatformInfo", "UpdateSMBIOSMode"],
@@ -165,14 +180,14 @@
     {
       "path": ["Kernel", "Emulate", "Cpuid1Data"],
       "equals_hex": "54060500000000000000000000000000",
-      "why_en": "Spoofs Penryn (0x00050654) so macOS accepts the virtual CPU.",
-      "why_zh": "伪装 Penryn（0x00050654），让 macOS 接受这颗虚拟 CPU。"
+      "why_en": "Spoofs Skylake-SP/W Xeon (0x00050654, Family 6 Model 0x55 Stepping 4) so macOS accepts the virtual CPU.",
+      "why_zh": "伪装 Skylake-SP/W Xeon（0x00050654，Family 6 Model 0x55 Stepping 4），让 macOS 接受虚拟 CPU。"
     },
     {
       "path": ["Kernel", "Emulate", "Cpuid1Mask"],
       "equals_hex": "ffffff00000000000000000000000000",
-      "why_en": "Applies the Penryn family/model/stepping mask.",
-      "why_zh": "Penryn 的 family/model/stepping 掩码。"
+      "why_en": "Masks EAX family/model/stepping for Skylake-SP/W Xeon while leaving CPU feature flags intact.",
+      "why_zh": "仅掩码 Skylake-SP/W Xeon 的 EAX family/model/stepping，保留 CPU 特性位。"
     }
   ],
   "device_properties": {
@@ -190,22 +205,45 @@
       "enabled": true
     },
     {
+      "bundle": "RestrictEvents.kext",
+      "enabled": true,
+      "min": "",
+      "max": "",
+      "why_en": "Suppresses MacPro7,1 memory/PCI topology warnings and supports macOS 26 Tahoe.",
+      "why_zh": "消除 MacPro7,1 内存/PCI 拓扑告警，并支持 macOS 26 Tahoe。"
+    },
+    {
       "bundle": "WhateverGreen.kext",
       "enabled": true
     },
     {
       "bundle": "AppleALC.kext",
-      "enabled": true
+      "enabled": true,
+      "why_en": "Audio for Catalina–Sequoia; macOS 26 Tahoe removed AppleHDA (loads harmlessly on Tahoe).",
+      "why_zh": "用于 Catalina–Sequoia 音频；macOS 26 Tahoe 已移除 AppleHDA（在 Tahoe 上加载无害）。"
     },
     {
       "bundle": "MCEReporterDisabler.kext",
       "enabled": true,
-      "why_en": "iMacPro1,1 panics without this on many VMs.",
-      "why_zh": "很多虚拟机上 iMacPro1,1 没有它会 panic。"
+      "min": "19.0.0",
+      "why_en": "MacPro7,1 and iMacPro1,1 panic without this on many VMs.",
+      "why_zh": "很多虚拟机上 MacPro7,1 / iMacPro1,1 没有它会 panic。"
     },
     {
       "bundle": "USBPorts.kext",
-      "enabled": true
+      "enabled": true,
+      "min": "",
+      "max": "24.99.99",
+      "why_en": "Legacy AppleUSBMergeNub USB port map for macOS 15 Sequoia and earlier.",
+      "why_zh": "适用于 macOS 15 Sequoia 及更早版本的传统 AppleUSBMergeNub USB 端口映射。"
+    },
+    {
+      "bundle": "USBPorts-Tahoe.kext",
+      "enabled": true,
+      "min": "25.0.0",
+      "max": "",
+      "why_en": "AppleUSBHostMergeProperties USB port map for macOS 26 Tahoe (Darwin 25+).",
+      "why_zh": "适用于 macOS 26 Tahoe（Darwin 25+）的 AppleUSBHostMergeProperties USB 端口映射。"
     },
     {
       "bundle": "AGPMInjector.kext",
@@ -221,8 +259,9 @@
       "bundle": "CryptexFixup.kext",
       "enabled": true,
       "min": "22.1.0",
-      "why_en": "Non-AVX2 hosts cannot boot Ventura+ without it.",
-      "why_zh": "宿主机没有 AVX2 时，Ventura 及以上必须靠它。"
+      "max": "25.99.99",
+      "why_en": "Non-AVX2 hosts cannot boot Ventura through Tahoe (Darwin 25) without it.",
+      "why_zh": "宿主机没有 AVX2 时，Ventura 至 Tahoe（Darwin 25）必须靠它。"
     },
     {
       "bundle": "BrcmFirmwareData.kext",
@@ -261,11 +300,81 @@
       "why_zh": "macOS 12+ 的蓝牙。MinKernel 必须是 21.0.0。"
     }
   ],
+  "kext_order": [
+    [
+      "Lilu.kext",
+      "RestrictEvents.kext"
+    ]
+  ],
+  "kernel_patches": [
+    {
+      "name": "cpuid_set_cpufamily (Big Sur 11.3+ through Tahoe)",
+      "match": {
+        "identifier": "kernel",
+        "base": "_cpuid_set_info",
+        "find_hex": "803d000000000675"
+      },
+      "enabled": true,
+      "min": "20.4.0",
+      "max": "25.99.99",
+      "mask_hex": "ffff00000000ffff",
+      "replace_hex": "babc4fea7831dbeb",
+      "why_en": "Anchored _cpuid_set_info patch (from AMD_Vanilla) for Big Sur 11.3+ through macOS 26 Tahoe.",
+      "why_zh": "锚定 _cpuid_set_info 的 CPU 家族补丁（源自 AMD_Vanilla），覆盖 Big Sur 11.3+ 至 macOS 26 Tahoe。"
+    },
+    {
+      "name": "hv_vmm_present=0 part 1/2 (Sequoia & Tahoe)",
+      "match": {
+        "identifier": "kernel",
+        "find_hex": "68696265726e61746568696472656164790068696265726e617465636f756e7400"
+      },
+      "enabled": true,
+      "min": "24.0.0",
+      "max": "25.99.99",
+      "replace_hex": "68696265726e61746568696472656164790068765f766d6d5f70726573656e7400",
+      "why_en": "Redirects kern.hv_vmm_present to 0 on Sequoia/Tahoe so Apple Services and iCloud work in KVM.",
+      "why_zh": "在 Sequoia/Tahoe 上将 kern.hv_vmm_present 重定向为 0，使 Apple Services / iCloud 在 KVM 中可用。"
+    },
+    {
+      "name": "hv_vmm_present=0 part 2/2 (Sequoia & Tahoe)",
+      "match": {
+        "identifier": "kernel",
+        "find_hex": "626f6f742073657373696f6e20555549440068765f766d6d5f70726573656e7400"
+      },
+      "enabled": true,
+      "min": "24.0.0",
+      "max": "25.99.99",
+      "replace_hex": "626f6f742073657373696f6e20555549440068696265726e617465636f756e7400",
+      "why_en": "Completes the kern.hv_vmm_present swap on Sequoia/Tahoe; gated to 24.0.0–25.99.99 so Catalina–Sonoma stay untouched.",
+      "why_zh": "完成 Sequoia/Tahoe 的 kern.hv_vmm_present 交换；限定 24.0.0–25.99.99，不影响 Catalina–Sonoma。"
+    },
+    {
+      "name": "_apfs_filevault_allowed (broken seal, Ventura through Tahoe)",
+      "match": {
+        "identifier": "com.apple.filesystems.apfs",
+        "base": "_apfs_filevault_allowed"
+      },
+      "enabled": true,
+      "min": "22.1.0",
+      "max": "25.99.99",
+      "replace_hex": "b801000000c3",
+      "why_en": "Allows booting FileVault/broken-seal volumes alongside CryptexFixup on Ventura through Tahoe.",
+      "why_zh": "在 Ventura 至 Tahoe 上配合 CryptexFixup 允许从 broken-seal/FileVault 卷启动。"
+    }
+  ],
   "drivers": [
     "OpenRuntime.efi",
     "OpenHfsPlus.efi",
     "OpenCanopy.efi",
-    "OpenPartitionDxe.efi"
+    "OpenPartitionDxe.efi",
+    "ResetNvramEntry.efi",
+    {
+      "path": "apfs_aligned.efi",
+      "enabled": false,
+      "hide_verbose": true,
+      "why_en": "Bundled ready-to-toggle for Tahoe FileVault 2 (enable with UEFI/APFS/EnableJumpstart=false); disabled by default so GlobalConnect/JumpstartHotPlug stay active.",
+      "why_zh": "随镜像打包供 Tahoe FileVault 2 按需开启（需同时设 UEFI/APFS/EnableJumpstart=false）；默认关闭以保留 GlobalConnect/JumpstartHotPlug。"
+    }
   ],
   "acpi": [
     "SSDT-EC.aml",
@@ -281,10 +390,6 @@
       ["PlatformInfo", "Generic", "SystemUUID"]
     ],
     "hints": {
-      "Booter/Quirks/FixupAppleEfiImages": {
-        "why_en": "Upstream now defaults true to boot newer/broken Apple EFI images. Worth enabling for new macOS installers on KVM; test Recovery first.",
-        "why_zh": "官方默认改为 true，用来引导较新或损坏的 Apple EFI 镜像。KVM 装新系统时值得打开，先测恢复分区。"
-      },
       "UEFI/APFS/MinDate": {
         "why_en": "Sample 0 filters APFS by date. Keep -1 so older guests and installers still mount.",
         "why_zh": "Sample 的 0 会按日期过滤 APFS。虚拟机要装老系统应保持 -1。"

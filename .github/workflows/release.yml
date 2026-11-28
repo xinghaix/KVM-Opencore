@@ -15,6 +15,10 @@ on:
         description: "Ignore kext pins and use each project's latest GitHub release"
         type: boolean
         default: false
+      include_xe:
+        description: "Also build and attach experimental Intel Xe-LP iGPU variant (-xe, WhateverXe)"
+        type: boolean
+        default: false
       draft:
         description: "Create a draft GitHub release"
         type: boolean
@@ -56,17 +60,22 @@ jobs:
         id: vars
         env:
           INPUT_RELEASE_VERSION: ${{ github.event.inputs.release_version || '' }}
-          INPUT_OPENCORE_VERSION: ${{ github.event.inputs.opencore_version || '1.0.8' }}
+          INPUT_OPENCORE_VERSION: ${{ github.event.inputs.opencore_version || '' }}
           INPUT_USE_LATEST: ${{ github.event.inputs.use_latest || 'false' }}
+          INPUT_INCLUDE_XE: ${{ github.event.inputs.include_xe || 'false' }}
         run: |
           set -euo pipefail
+          # shellcheck disable=SC1091
+          source scripts/component-versions.env
           if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
             echo "release_version=${GITHUB_REF_NAME}" >> "${GITHUB_OUTPUT}"
           else
             echo "release_version=${INPUT_RELEASE_VERSION}" >> "${GITHUB_OUTPUT}"
           fi
-          echo "opencore_version=${INPUT_OPENCORE_VERSION}" >> "${GITHUB_OUTPUT}"
+          opencore_version="${INPUT_OPENCORE_VERSION:-${OPENCORE_VERSION}}"
+          echo "opencore_version=${opencore_version}" >> "${GITHUB_OUTPUT}"
           echo "use_latest=${INPUT_USE_LATEST}" >> "${GITHUB_OUTPUT}"
+          echo "include_xe=${INPUT_INCLUDE_XE}" >> "${GITHUB_OUTPUT}"
 
       - name: Assemble release artifacts
         id: pack
@@ -74,19 +83,38 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_VERSION: ${{ steps.vars.outputs.release_version }}
           OPENCORE_VERSION: ${{ steps.vars.outputs.opencore_version }}
+          INCLUDE_XE: ${{ steps.vars.outputs.include_xe }}
         run: |
           set -euo pipefail
-          chmod +x scripts/package-release.sh scripts/ensure_oc_config.py
+          chmod +x scripts/package-release.sh scripts/ensure_oc_config.py scripts/apply_xe_overlay.py
           extra=()
           if [[ "${{ steps.vars.outputs.use_latest }}" == "true" ]]; then
             extra+=(--use-latest)
           fi
           ./scripts/package-release.sh \
+            --variant standard \
             --version "${RELEASE_VERSION}" \
             --opencore "${OPENCORE_VERSION}" \
             --work-dir "${{ runner.temp }}/oc-build" \
             --out-dir "${{ github.workspace }}/dist" \
             "${extra[@]}"
+
+          if [[ "${INCLUDE_XE}" == "true" ]]; then
+            ./scripts/package-release.sh \
+              --variant xe \
+              --version "${RELEASE_VERSION}" \
+              --opencore "${OPENCORE_VERSION}" \
+              --work-dir "${{ runner.temp }}/oc-build" \
+              --out-dir "${{ github.workspace }}/dist" \
+              "${extra[@]}"
+            {
+              echo
+              echo "---"
+              echo
+              cat "${{ github.workspace }}/dist/release-notes-xe.md"
+            } >> "${{ github.workspace }}/dist/release-notes.md"
+            cat "${{ github.workspace }}/dist/SHA256SUMS-xe" >> "${{ github.workspace }}/dist/SHA256SUMS"
+          fi
 
       - name: Upload workflow artifacts
         uses: actions/upload-artifact@v4
@@ -99,6 +127,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.pack.outputs.release_version }}
+          INCLUDE_XE: ${{ steps.vars.outputs.include_xe }}
           DRAFT: ${{ github.event.inputs.draft || 'false' }}
           OVERWRITE: ${{ github.event.inputs.overwrite || 'false' }}
         run: |
@@ -118,6 +147,22 @@ jobs:
             extra+=(--latest)
           fi
 
+          assets=(
+            "dist/OpenCore-${TAG}.iso"
+            "dist/OpenCore-${TAG}.iso.gz"
+            "dist/OpenCoreEFIFolder-${TAG}.zip"
+            dist/Configuration.pdf
+            dist/upgrade-review.md
+            dist/SHA256SUMS
+          )
+          if [[ "${INCLUDE_XE}" == "true" ]]; then
+            assets+=(
+              "dist/OpenCore-${TAG}-xe.iso"
+              "dist/OpenCore-${TAG}-xe.iso.gz"
+              "dist/OpenCoreEFIFolder-${TAG}-xe.zip"
+            )
+          fi
+
           title="${TAG} — OpenCore ${{ steps.pack.outputs.opencore_version }} for QEMU/KVM"
           gh release create "${TAG}" \
             --repo "${GITHUB_REPOSITORY}" \
@@ -125,9 +170,4 @@ jobs:
             --title "${title}" \
             --notes-file dist/release-notes.md \
             "${extra[@]}" \
-            "dist/OpenCore-${TAG}.iso" \
-            "dist/OpenCore-${TAG}.iso.gz" \
-            "dist/OpenCoreEFIFolder-${TAG}.zip" \
-            dist/Configuration.pdf \
-            dist/upgrade-review.md \
-            dist/SHA256SUMS
+            "${assets[@]}"

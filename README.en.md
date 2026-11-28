@@ -6,7 +6,7 @@ OpenCore images for QEMU/KVM. Upstream OpenCore targets real Macs and Hackintosh
 
 This repository is a **clone** of [thenickdude/KVM-Opencore](https://github.com/thenickdude/KVM-Opencore) (which itself continues [Leoyzen/KVM-Opencore](https://github.com/Leoyzen/KVM-Opencore)). It is not a new upstream project. The local additions are custom QEMU/KVM configuration, an automated release workflow, and the upgrade/compatibility checks described below.
 
-Release ISOs attach as a CD-ROM (practice aligned with [LongQT-sea/OpenCore-ISO](https://github.com/LongQT-sea/OpenCore-ISO)). Hardware-specific VM settings — Proxmox OS Type Other, USB 3, Navi / RX 6600 XT, newer Intel CPUs — are in [docs/hardware.en.md](docs/hardware.en.md). Those are hypervisor edits, not silent changes to the shared `config.plist`.
+Release ISOs attach as a CD-ROM (practice aligned with [LongQT-sea/OpenCore-ISO](https://github.com/LongQT-sea/OpenCore-ISO)). Hardware-specific VM settings — Proxmox OS Type Other, USB 3, Navi / RX 6600 XT, newer Intel CPUs, and macOS 26 Tahoe virtual hardware — are in [docs/hardware.en.md](docs/hardware.en.md). Those are hypervisor edits, not silent changes to the shared `config.plist`.
 
 ## What this is
 
@@ -18,7 +18,9 @@ GitHub Actions downloads official [acidanthera](https://github.com/acidanthera) 
 - `upgrade-review.md` — official changelog excerpt from the **pinned OpenCore version to the version in this build**
 - `Configuration.pdf` / `SHA256SUMS`
 
-Maintained for Catalina / Big Sur / Monterey / Ventura (with `CryptexFixup` / Penryn / FileVault broken-seal `MaxKernel` extended to `25.99.99` for Sonoma / Sequoia / Tahoe). Default SMBIOS `iMacPro1,1` supports up to **macOS 15 Sequoia (`15.8`)**; booting **macOS 26 Tahoe** additionally requires switching SMBIOS (e.g. `MacPro7,1` or `iMac20,1`) in a private config. Newer macOS is not assumed tested until you smoke-test your VM.
+This image natively targets **macOS 10.15.1 Catalina through macOS 26 Tahoe (Darwin 25)** using the `MacPro7,1` SMBIOS, `RestrictEvents.kext`, `MCEReporterDisabler.kext`, split USB port maps (`USBPorts.kext` for `<=24.99.99` and `USBPorts-Tahoe.kext` for `>=25.0.0`), `AGPMInjector.kext` covering both `MacPro7,1` and `iMacPro1,1`, the `_cpuid_set_info`-anchored `cpuid_set_cpufamily` patch (`20.4.0`–`25.99.99`), `hv_vmm_present=0` Apple Services / iCloud patches (`24.0.0`–`25.99.99` for Sequoia & Tahoe), and `CryptexFixup` / `_apfs_filevault_allowed` (`22.1.0`–`25.99.99`). VM smoke-testing on your target macOS releases is still required before publishing; passing config checks is not a substitute for booting a real VM.
+
+> **About macOS 27 (Golden Gate / Darwin 26):** Apple dropped all Intel/x86_64 Macs after macOS 26 Tahoe; **macOS 27 is Apple Silicon-only (M1+)**. Upstream [acidanthera/OpenCorePkg](https://github.com/acidanthera/OpenCorePkg), [acidanthera/Lilu](https://github.com/acidanthera/Lilu), and [dortania/OpenCore-Legacy-Patcher](https://github.com/dortania/OpenCore-Legacy-Patcher) all end x86_64 support at Darwin 25 (Tahoe). Therefore **macOS 26 Tahoe is the final x86_64 macOS version** for OpenCore and QEMU/KVM, and this repository does not add macOS 27 / `26.99.99` entries.
 
 ## Why a binary bump is not an upgrade
 
@@ -86,11 +88,13 @@ Do these in order. A failed contract check must not be published.
    | `SecureBootModel` | `Disabled` | Virtual SMBIOS is not a real Mac |
    | `Vault` | `Optional` | Sample `Secure` bricks this image |
    | `Timeout` | `0` | Non-zero can make the installer re-enter itself |
-   | `SystemProductName` | `iMacPro1,1` | Default SMBIOS for this image |
-   | `Cpuid1Data` | Penryn `54060500…` | Makes macOS accept the virtual CPU |
+   | `SystemProductName` | `MacPro7,1` | Default SMBIOS for this image (native Catalina 10.15.1 – Tahoe 26) |
+   | `Cpuid1Data` | Skylake-SP/W Xeon `0x00050654` (`54060500…`) | Makes macOS accept the virtual CPU (Xeon W signature) |
+   | `RestrictEvents` | enabled | Suppresses `MacPro7,1` memory/PCI alerts and supports macOS 26 Tahoe |
+   | `USBPorts` / `USBPorts-Tahoe` | `<=24.99.99` / `>=25.0.0` | Splits legacy `AppleUSBMergeNub` and Tahoe `AppleUSBHostMergeProperties` port maps |
    | `BrcmBluetoothInjector` MaxKernel | `20.99.99` | Loading on Monterey+ caused 20-minute boots |
    | `VirtualSMC` | **disabled** | This image uses DummyPowerManagement |
-   | `CryptexFixup` | enabled | Required for Ventura+ on hosts without AVX2 |
+   | `CryptexFixup` | enabled | Required for Ventura – Tahoe 26 on hosts without AVX2 |
 
 4. **Validate with the target `ocvalidate`**, never an older configurator.
 
@@ -156,8 +160,16 @@ make dist RELEASE_VERSION=v23       # runs scripts/package-release.sh (alias: ma
 - Create the VM as **OS Type = Other**. That is required for reliable USB 3 passthrough; it is not an OpenCore plist key. Details: [docs/hardware.en.md](docs/hardware.en.md).
 - Older thenickdude releases (`OpenCore-v21.iso` and earlier) were GPT disk images with an `.iso` name. Those still need to be attached as disks.
 - Stock OVMF is enough; no patched firmware is required.
-- Default QEMU CPU in `libvirt.xml` is still Penryn. On a modern Intel host, `host-passthrough` is faster only if you also clear the Penryn `Cpuid1Data` spoof in a **private** config. 12th-gen and newer hybrid CPUs often need P-cores only, or a named model such as Skylake-Client. See [docs/hardware.en.md](docs/hardware.en.md).
+- `libvirt.xml` keeps a conservative `Penryn` fallback active (with AMD-only `+sse4a` removed), while recommending the commented **`Skylake-Client` / `Skylake-Client-v4`** (AVX2) model for **Ventura – Tahoe 26**. On a modern Intel host, `host-passthrough` only exposes your real CPU signature if you also clear the Skylake-SP/W `Cpuid1Data` (`0x00050654`) + `Cpuid1Mask` spoof in a **private** config. 12th-gen and newer hybrid CPUs often need P-cores only, or a named model such as `Skylake-Client`. See [docs/hardware.en.md](docs/hardware.en.md).
 - RX 6600 XT / other Navi: add `agdpmod=pikera` yourself. It is not in the shared ISO (it breaks Polaris).
+
+### macOS 26 Tahoe notes
+
+- **Audio (`AppleHDA` removed)**: Apple removed `AppleHDA` in macOS 26 Tahoe, so onboard/emulated analog HDA audio no longer works on Tahoe (`AppleALC.kext` remains enabled for Catalina–Sequoia and loads harmlessly on Tahoe). Use **GPU HDMI/DP audio**, **USB audio**, or QEMU **`virtio-sound`** on Tahoe.
+- **FileVault 2 (`apfs_aligned.efi`)**: Tahoe's embedded APFS UEFI driver has a bug that rejects valid FileVault 2 passwords. To keep `GlobalConnect`/`JumpstartHotPlug` working for PCI-passthrough NVMe on OVMF, this image keeps `UEFI → APFS → EnableJumpstart = true` by default and bundles `EFI/OC/Drivers/apfs_aligned.efi` (macOS 15.5 APFS driver from `OcBinaryData`) in `UEFI → Drivers` with `Enabled = false` and `HideVerbose = true`. If you use FileVault 2 on Tahoe, enable `apfs_aligned.efi` (keeping `HideVerbose = true`) and set `UEFI → APFS → EnableJumpstart = false` in a private config.
+- **Network (`virtio-net-pci` / `vmxnet3`)**: `e1000-82545em` is obsolete and dropped on newer macOS (including Tahoe 26). Switch to **`virtio-net-pci`** (libvirt `<model type='virtio'/>`, native in macOS 11–26) or **`vmxnet3`** (native in macOS 10.11–26), placed on PCI `bus='0x00'` at a numeric slot (`0x0y`).
+- **Pointer (`virtio-tablet`)**: QEMU `usb-tablet` can cause random cursor freezes on Tahoe 26. Switch to **`virtio-tablet`** (libvirt `<input type='tablet' bus='virtio'/>`) or use USB controller/device passthrough.
+- **Bluetooth (`BlueToolFixup` NVRAM requirements)**: `BlueToolFixup` 2.7.2 supports Tahoe, but starting with 2.7.0 requires `bluetoothExternalDongleFailed` and `bluetoothInternalControllerInfo` NVRAM variables (or `-btlfxnvramcheck` in `boot-args`; plus `-btlfxboardid` if board-id patching is needed). See [docs/hardware.en.md](docs/hardware.en.md).
 
 ## Acknowledgments
 
@@ -166,7 +178,8 @@ This tree would not exist without the upstream projects it clones and the docs i
 - [Leoyzen/KVM-Opencore](https://github.com/Leoyzen/KVM-Opencore) — original QEMU/KVM OpenCore image and ACPI/libvirt layout.
 - [thenickdude/KVM-Opencore](https://github.com/thenickdude/KVM-Opencore) — source clone: build system, release numbering, and the QEMU/KVM `config.plist` this repo still ships.
 - [LongQT-sea/OpenCore-ISO](https://github.com/LongQT-sea/OpenCore-ISO), [LongQT-sea/macos-iso-builder](https://github.com/LongQT-sea/macos-iso-builder) (`mkmaciso`), and [LongQT-sea/qemu-cpu-guide](https://github.com/LongQT-sea/qemu-cpu-guide) — real CD-ROM ISO packaging, hybrid installer ISOs, Proxmox usage, and the Skylake-vs-`host` CPU discussion.
-- [acidanthera/OpenCorePkg](https://github.com/acidanthera/OpenCorePkg), [acidanthera/Lilu](https://github.com/acidanthera/Lilu), [acidanthera/WhateverGreen](https://github.com/acidanthera/WhateverGreen), [acidanthera/VirtualSMC](https://github.com/acidanthera/VirtualSMC), [acidanthera/AppleALC](https://github.com/acidanthera/AppleALC), [acidanthera/BrcmPatchRAM](https://github.com/acidanthera/BrcmPatchRAM), [acidanthera/CryptexFixup](https://github.com/acidanthera/CryptexFixup), and [acidanthera/OcBinaryData](https://github.com/acidanthera/OcBinaryData) — official OpenCore, kext, and OpenCanopy resource releases.
-- [dortania/OpenCore-Install-Guide](https://github.com/dortania/OpenCore-Install-Guide), [dortania/GPU-Buyers-Guide](https://github.com/dortania/GPU-Buyers-Guide), and [dortania/OpenCore-Legacy-Patcher](https://github.com/dortania/OpenCore-Legacy-Patcher) — OpenCore Install Guide, GPU Buyers Guide (including Navi / `agdpmod=pikera`), and APFS FileVault broken-seal patch.
-- [kholia/OSX-KVM](https://github.com/kholia/OSX-KVM) — QEMU USB/xHCI (`msi=off`) patterns.
+- [acidanthera/OpenCorePkg](https://github.com/acidanthera/OpenCorePkg), [acidanthera/Lilu](https://github.com/acidanthera/Lilu), [acidanthera/WhateverGreen](https://github.com/acidanthera/WhateverGreen), [acidanthera/VirtualSMC](https://github.com/acidanthera/VirtualSMC), [acidanthera/AppleALC](https://github.com/acidanthera/AppleALC), [acidanthera/BrcmPatchRAM](https://github.com/acidanthera/BrcmPatchRAM), [acidanthera/CryptexFixup](https://github.com/acidanthera/CryptexFixup), [acidanthera/RestrictEvents](https://github.com/acidanthera/RestrictEvents), and [acidanthera/OcBinaryData](https://github.com/acidanthera/OcBinaryData) — official OpenCore, kext, and OpenCanopy / `apfs_aligned.efi` resource releases.
+- [dortania/OpenCore-Install-Guide](https://github.com/dortania/OpenCore-Install-Guide), [dortania/GPU-Buyers-Guide](https://github.com/dortania/GPU-Buyers-Guide), and [dortania/OpenCore-Legacy-Patcher](https://github.com/dortania/OpenCore-Legacy-Patcher) — OpenCore Install Guide, GPU Buyers Guide (including Navi / `agdpmod=pikera`), and APFS FileVault / Tahoe compatibility references.
+- [AMD-OSX/AMD_Vanilla](https://github.com/AMD-OSX/AMD_Vanilla) — `_cpuid_set_info`-anchored `cpuid_set_cpufamily` kernel patch.
+- [kholia/OSX-KVM](https://github.com/kholia/OSX-KVM) — QEMU USB/xHCI (`msi=off`) patterns and `hv_vmm_present=0` Apple Services patches.
 - [Nick Sherlock (nicksherlock.com)](https://www.nicksherlock.com/) — Proxmox macOS guides (OS Type Other, `ProvideCurrentCpuInfo`, USB 3).

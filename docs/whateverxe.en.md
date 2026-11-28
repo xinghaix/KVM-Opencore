@@ -1,0 +1,198 @@
+# Experimental Intel Xe-LP iGPU Passthrough Variant (WhateverXe / PVE 9.2 + i5-13400)
+
+**Language:** [中文](whateverxe.md) · English
+
+[Back to README](../README.en.md) · [Back to hardware notes](hardware.en.md)
+
+> **Experimental status:** Upstream [b00t0x/WhateverXe](https://github.com/b00t0x/WhateverXe) testing is bare-metal only. This repository's `xe` variant builds a cleanly separated OpenCore ISO that satisfies upstream kext/SIP/boot-arg rules and passes both `ocvalidate` and a dedicated KVM contract, but **does not guarantee** physical display output on every motherboard/ROM/Proxmox combination. Always keep a standard OpenCore ISO and a VM snapshot for rollback.
+
+## 1. Strict Boundaries (Read First)
+
+This repository supports WhateverXe via a **separate build variant (`--variant xe`)** so the default shared ISO stays completely untouched. Four layers have distinct responsibilities:
+
+| Layer | Owns | Explicitly does **not** own |
+| --- | --- | --- |
+| **1. Standard ISO (`--variant standard`)** | Base `EFI/OC/config.plist` + `scripts/kvm-compat.json`, with `WhateverGreen.kext` + `MacPro7,1` enabled for virtual displays and AMD dGPU passthrough (RX 580 / RX 6600 XT, etc.) | No `WhateverXe`, no `AMFIAnchor`, zero behavioral drift from `xe` changes |
+| **2. Experimental Xe ISO (`--variant xe`)** | Generated at package time by `scripts/apply_xe_overlay.py` from the base plist, validated by `ocvalidate` + `scripts/kvm-compat-xe.json`, emitting `OpenCore-<tag>-xe.iso`; enables `AMFIAnchor` + `AMFIAnchorInjector` + `WhateverXe`, disables & omits `WhateverGreen.kext`, disables `AGPMInjector.kext`, sets `csr-active-config=0x803` (+ `NVRAM/Delete`), `-allow3d -disablegfxfirmware`, and `iMac20,1`, and clones `iMac20,1` USB personalities into staged `USBPorts.kext` / `USBPorts-Tahoe.kext` | **Never edits** checked-in `EFI/OC/config.plist` or shared kexts; **never use for AMD dGPUs**; **does not bundle** the guest `.pkg` graphics payloads; does not hardcode per-host 60 MiB DVMT patches or private serials |
+| **3. Host BIOS / Proxmox VE 9.2 / QEMU** | VT-d, 96 MiB DVMT, `i915` blacklisting & `vfio-pci` binding, Gen12 GOP ROM, `q35` + `ovmf` + `vga: none`, attaching the iGPU directly on root bus `bus=pcie.0,addr=0x2`, exposing `x-igd-opregion=on` (and `x-igd-gms=3` if needed), i5-13400 CPU model / P-core affinity | An OpenCore ISO cannot substitute for host BIOS settings, VFIO binding, OpRegion/VBT, or a GOP ROM |
+| **4. Guest macOS & private overrides** | Installing the matching [WhateverXe-Graphics](https://github.com/b00t0x/WhateverXe-Graphics/releases) `.pkg` inside macOS (writes under `/Library` and rebuilds AuxKC); regenerating unique `iMac20,1` SMBIOS values before Apple services; adding `-igfxdvmt` + `DeviceProperties` in a private copy if firmware DVMT is locked at 60 MiB | This repo does not mirror signed `WhateverXe-Graphics` payloads or mint private SMBIOS identities |
+
+### Standard vs `xe` Variant Matrix
+
+| Item | `standard` (default) | `xe` (experimental Intel Xe-LP variant) |
+| --- | --- | --- |
+| Output filenames | `OpenCore-<tag>.iso` / `OpenCoreEFIFolder-<tag>.zip` | `OpenCore-<tag>-xe.iso` / `OpenCoreEFIFolder-<tag>-xe.zip` |
+| Target GPU setup | Virtual VGA or AMD dGPU passthrough (Polaris / Vega / Navi) | **Only** full VFIO PF passthrough of supported Intel Xe-LP iGPUs (e.g. 12th/13th/14th-gen UHD 730 / 770) |
+| Graphics Lilu plugin | `WhateverGreen.kext` (enabled) | `WhateverXe.kext` (enabled; `WhateverGreen.kext` physically omitted) |
+| AMFI trust anchor | None | `AMFIAnchor.kext` + `AMFIAnchorInjector.kext` (immediately after `Lilu.kext`; AMFI stays enabled) |
+| `AGPMInjector.kext` | Enabled (`MacPro7,1` / `iMacPro1,1` `GFX0`) | Disabled |
+| `USBPorts*.kext` | Matches `MacPro7,1` / `iMacPro1,1` | Automatically clones `iMac20,1` personalities in staging (Sequoia-and-earlier + Tahoe) |
+| `csr-active-config` | `260f0000` (`0x0F26`) | `03080000` (`0x0803`, plus `NVRAM/Delete` entry so stale NVRAM is replaced) |
+| `boot-args` | `keepsyms=1` | `keepsyms=1 -allow3d -disablegfxfirmware` |
+| Default SMBIOS | `MacPro7,1` (dGPU workstation, Catalina → Tahoe 26) | `iMac20,1` (iGPU-capable desktop, Big Sur through macOS 26 Tahoe) |
+| Compatibility contract | `scripts/kvm-compat.json` | `scripts/kvm-compat-xe.json` |
+| CI release default | Always built | **Off by default** (`include_xe=false`); opt-in via workflow dispatch |
+
+## 2. Hardware & macOS Scope (i5-13400 / UHD 730 Notes)
+
+### Supported PCI IDs vs Unsupported Generations
+
+- **Supported desktop UHD 730 / 770 (`GT::ADLSSmall`, automatic detection — no `device-id` spoof needed):**
+  - 12th-gen Alder Lake-S: `0x4680` / `0x4690` (UHD 770), `0x4682` / `0x4692` (UHD 730), `0x4693` (UHD 710), etc.
+  - 13th/14th-gen Raptor Lake-S: `0xA780` (UHD 770), `0xA782` (UHD 730), etc.
+  - **i5-13400 stepping note:** The Core i5-13400 ships in both **B0 stepping (Raptor Lake-S, `0xA782`)** and **C0 stepping (Alder Lake-S, `0x4692`)**. Both IDs are handled by `WhateverXe`'s `GT::ADLSSmall` backend; check your exact PCI ID on the host with `lspci -nn | grep -i vga`.
+- **Unsupported (do not use the `xe` variant):**
+  - **11th-gen Rocket Lake-S** (e.g. i5-11400 UHD 730 `0x4C8B`, UHD 750 `0x4C8A`): display control not implemented upstream.
+  - **Meteor Lake (Xe-LPG) and Xe2+**: no support planned upstream.
+  - **Intel SR-IOV VFs** (e.g. `i915-sriov-dkms`): VFs lack the native display engine and VBT; **full VFIO PF passthrough (`0000:00:02.0`) is required**.
+
+### Motherboard Connector Wiring Limit (DDI / PHY)
+
+In `WhateverXe/kern_alderlake_s.hpp` (`v0.8.6`), ADL-S / RPL-S currently supports **only physical DDI A / TC1 / TC2 (PHY A / B / C)**. **TC3 / TC4 (PHY D / E) are not yet supported.**
+
+- Community reports already confirm UHD 730 (`0x4692`) Metal 2 + 1536 MiB VRAM on boards whose HDMI sits on PHY A/B/C (e.g. MSI B660M).
+- Many budget **H610 motherboards** wire their sole HDMI output to TC3/TC4, causing `ADLSFirmwareRoutes` to exclude all ports (7 MiB VESA or black screen; see upstream Issues #98 / #174 / #207).
+- **Check your board wiring on the Proxmox host before passthrough** (while `i915` is still loaded and a monitor is connected):
+
+  ```bash
+  dmesg | grep -iE 'i915.*(ddi|phy|hdmi|dp|vbt)'
+
+  apt-get update && apt-get install -y intel-gpu-tools
+  intel_vbt_decode /sys/kernel/debug/dri/0/i915_vbt | grep -E 'Child device|DVO Port|Device type|DDC Pin|AUX Channel'
+  ```
+
+### Supported macOS Versions
+
+| macOS | Required version |
+| --- | --- |
+| Big Sur | `11.7.11` |
+| Monterey | `12.7.6` |
+| Ventura | `13.7.8` |
+| Sonoma | `14.8.9` |
+| Sequoia | `15.8.x` |
+| Tahoe | `26.7` or newer |
+
+## 3. Building & Validating the `xe` Variant
+
+Component versions are pinned in [scripts/component-versions.env](../scripts/component-versions.env) (`WHATEVERXE_VERSION`, `AMFIANCHOR_VERSION`, `WHATEVERXE_GRAPHICS_VERSION`).
+
+Locally (macOS or Linux, no Xcode required):
+
+```bash
+make check-xe                       # Validate the generated Xe overlay against scripts/kvm-compat-xe.json
+make dist-xe RELEASE_VERSION=v23    # Build dist/OpenCore-v23-xe.iso + OpenCoreEFIFolder-v23-xe.zip
+```
+
+In GitHub Actions: run **Actions → Release → Run workflow** and tick **`include_xe`** (preferably together with **`draft`** for smoke-testing). Standard tag pushes and default dispatches leave `include_xe=false`.
+
+## 4. Proxmox VE 9.2 + i5-13400 Step-by-Step Guide
+
+### Stage 0: Host BIOS & PVE 9.2 Preparation
+
+1. **Motherboard BIOS**:
+   - Enable **Intel VT-d** and **Above 4G Decoding**; disable **CSM**.
+   - Set **DVMT Pre-Allocated** to **96MB** (if unavailable, use `x-igd-gms=3` or the 60 MiB fallback below).
+2. **Confirm iGPU PCI ID**: `lspci -nn | grep -iE 'vga|display'` (expect `8086:a782` or `8086:4692`).
+3. **Enable IOMMU & pre-bind `vfio-pci`**:
+   - Add `intel_iommu=on iommu=pt initcall_blacklist=sysfb_init` (or `video=efifb:off`) to `/etc/default/grub` (`update-grub`) or `/etc/kernel/cmdline` (`proxmox-boot-tool refresh` on `systemd-boot`).
+   - Because passing the iGPU via raw QEMU `args:` bypasses Proxmox's `hostpci0:` auto-unbind logic, statically bind `0000:00:02.0` to `vfio-pci`:
+
+     ```bash
+     cat <<'EOF' > /etc/modprobe.d/vfio-igpu.conf
+     softdep i915 pre: vfio-pci
+     softdep xe pre: vfio-pci
+     blacklist i915
+     blacklist xe
+     # Replace with your host PCI ID from lspci -nn (8086:a782 or 8086:4692)
+     options vfio-pci ids=8086:a782
+     EOF
+
+     cat <<'EOF' >> /etc/modules
+     vfio
+     vfio_iommu_type1
+     vfio_pci
+     EOF
+
+     update-initramfs -u -k all
+     reboot
+     ```
+
+   - Verify `lspci -nnk -s 00:02.0` reports `Kernel driver in use: vfio-pci`.
+4. **Stage a Gen12 GOP ROM** (e.g. `/usr/share/kvm/gen12_igd.rom`) extracted from your BIOS or matched to your 12th/13th-gen iGPU.
+
+### Stage 1: Install macOS First on Virtual VGA & Prepare Rollback
+
+1. Install a supported macOS release using the **standard** `OpenCore-<tag>.iso` with `vga: vmware` (or `std`).
+2. Inside macOS, enable **Remote Login (SSH)** and **Screen Sharing (VNC)** so you can inspect `ioreg` even if physical output goes black.
+3. Take a Proxmox snapshot and keep the standard OpenCore ISO available for rollback.
+
+### Stage 2: Swap to `OpenCore-<tag>-xe.iso` (Still on Virtual VGA)
+
+1. Attach `OpenCore-<tag>-xe.iso` as CD-ROM and run **Reset NVRAM** once at the picker.
+2. Boot to desktop and verify:
+   - `csrutil status` matches `0x803` (Unsigned Kexts / Unrestricted FS / Unauthenticated Root enabled);
+   - `ioreg -r -c AMFIAnchor -l` reports `InstallStatus = 1` with the `b00t0x` anchor loaded.
+
+### Stage 3: Proxmox VE 9.2 VM Configuration & Key Pitfalls
+
+Avoid three common traps in `/etc/pve/qemu-server/<VMID>.conf`:
+
+1. **Do NOT use `hostpci0: 0000:00:02.0,pcie=1`:** on `q35`, Proxmox places `pcie=1` devices behind `ich9-pcie-port-1` (a PCIe root port). `acidanthera/Lilu`'s `DeviceInfo::grabDevicesFromPciRoot()` only registers Intel graphics directly on the root bus (`PCI0` / `bus=pcie.0`) as `videoBuiltin`; behind a bridge it becomes external `GFX0` and `WhateverXe` will never bind to it.
+2. **Do NOT declare `0000:00:02.0` in both `hostpci0:` and `args:`:** QEMU will fail with a duplicate-device error.
+3. **Do NOT copy older `i440fx` + `legacy-igd=1` guides for 13th-gen (Gen12):** QEMU `hw/vfio/igd.c` restricts legacy mode to Gen6–Gen9. Keep `machine: q35` + `bios: ovmf` and pass `x-igd-opregion=on` (plus `x-igd-gms=3` if host BIOS cannot allocate 96 MiB).
+
+Check your host P-core thread IDs with `lscpu -e` (typically `0-11` for the 6 P-cores on an i5-13400):
+
+```ini
+ostype: other
+bios: ovmf
+machine: q35
+efidisk0: local-lvm:vm-105-disk-0,efitype=4m,pre-enrolled-keys=0,size=4M
+vga: none
+
+ide2: local:iso/OpenCore-v23-xe.iso,media=cdrom
+
+# Option 1 (safest starting point): named Skylake-Client-v4 avoids hybrid P+E issues
+# sockets: 1
+# cores: 8
+# cpu: Skylake-Client-v4
+
+# Option 2 (P-cores only on i5-13400; verify P-core IDs via `lscpu -e`)
+sockets: 1
+cores: 12
+affinity: 0-11
+cpu: host
+
+# Notes:
+# - Ensure 0000:00:02.0 is bound to vfio-pci via /etc/modprobe.d/vfio-igpu.conf and omit hostpci0 for 00:02.0.
+# - The xe variant keeps Cpuid1Data (54060500...) so macOS boots under both Skylake-Client-v4 and 13th-gen host mode.
+# - Add ,x-igd-gms=3 after x-igd-opregion=on only if your host BIOS cannot set 96 MiB DVMT.
+args: -device isa-applesmc,osk="ourhardworkbythesewordsguardedpleasedontsteal(c)AppleComputerInc" -smbios type=2 -cpu host,vendor=GenuineIntel,+invtsc,vmware-cpuid-freq=on,+ssse3,+sse4.2,+popcnt,+avx,+avx2,+aes,+xsave,+xsaveopt,check -device vfio-pci,host=0000:00:02.0,id=igpu,bus=pcie.0,addr=0x2,romfile=/usr/share/kvm/gen12_igd.rom,x-igd-opregion=on -global nec-usb-xhci.msi=off
+```
+
+### Stage 4: Install `WhateverXe-Graphics` & Verify via SSH
+
+1. Boot with a physical monitor attached (before installing the `.pkg`, 7 MiB VESA output is expected).
+2. Inside macOS, install the matching `WhateverXe-Graphics-0.4.5.pkg` from [Releases](https://github.com/b00t0x/WhateverXe-Graphics/releases) (resolve any installer error in `/var/log/install.log` before rebooting), then restart.
+3. Verify locally or over SSH:
+
+```bash
+ioreg -r -c AMFIAnchor -l | grep -E 'InstallStatus|LoadedAnchors'
+ioreg -r -n IGPU -l | grep -E 'WhateverXe|TGLASLS|TGLVBT|ADLS|model|device-id'
+system_profiler SPDisplaysDataType
+```
+
+## 5. Troubleshooting & Rollback
+
+- **No `IGPU` node (`GFX0`/`PEGP` instead):** iGPU is behind a PCI bridge. Move it onto `bus=pcie.0,addr=0x2`.
+- **`IGPU` present, but no `TGLASLS` / `TGLVBT`:** OpRegion/VBT did not reach the guest. Recheck `x-igd-opregion=on` and your Gen12 GOP `romfile`.
+- **`ADLSFirmwareRoutes` excludes all ports (`hdmi=0`, `dp=0`, e.g. `excluded=0x60`):** Board routes display ports via TC3/TC4 (PHY D/E), which upstream WhateverXe does not yet support.
+- **Locked 60 MiB DVMT:** In a private copy of `config.plist`, add `-igfxdvmt` to `boot-args` and set `framebuffer-patch-enable=01000000` and `framebuffer-stolenmem=0000C003` on the iGPU `DeviceProperties` path.
+- **Rollback:** Boot with `-wexoff` (or Safe Mode `-x`), run upstream [`uninstall.sh`](https://github.com/b00t0x/WhateverXe-Graphics/blob/main/uninstall.sh) (`sudo bash uninstall.sh`) to clean `/Library` and rebuild AuxKC, then switch back to the standard ISO + `vga: vmware`.
+
+## 6. Upstream References
+
+- [b00t0x/WhateverXe](https://github.com/b00t0x/WhateverXe) (`docs/device-selection.md`)
+- [b00t0x/WhateverXe-Graphics](https://github.com/b00t0x/WhateverXe-Graphics)
+- [b00t0x/AMFIAnchor](https://github.com/b00t0x/AMFIAnchor)
+- [QEMU `hw/vfio/igd.c`](https://github.com/qemu/qemu/blob/master/hw/vfio/igd.c)

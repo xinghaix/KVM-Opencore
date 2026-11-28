@@ -48,13 +48,15 @@ OPENCORE_MODE=RELEASE
 
 OPENCORE_UDK_BUILD_DIR=src/OpenCorePkg/UDK/Build/OpenCorePkg/$(OPENCORE_MODE)_XCODE5/X64
 
-.PHONY : help all package ci-dist dist review check legacy-all legacy-dist clean very-clean
+.PHONY : help all package ci-dist dist dist-xe review check check-xe legacy-all legacy-dist clean very-clean
 
 help :
 	@echo "Maintained targets (official acidanthera binaries + real UEFI El Torito ISO):"
 	@echo "  make review                         Compare pinned OpenCore against upstream latest"
 	@echo "  make check                          Verify EFI/OC/config.plist against scripts/kvm-compat.json"
-	@echo "  make dist RELEASE_VERSION=v23       Package release via scripts/package-release.sh (alias: package, ci-dist)"
+	@echo "  make check-xe                       Verify overlaid Xe config against scripts/kvm-compat-xe.json"
+	@echo "  make dist RELEASE_VERSION=v23       Package standard release via scripts/package-release.sh (alias: package, ci-dist)"
+	@echo "  make dist-xe RELEASE_VERSION=v23    Package experimental Intel Xe-LP iGPU variant (OpenCore-<ver>-xe.iso)"
 	@echo ""
 	@echo "Legacy macOS source-build targets (src/* submodules are frozen at v21 / OpenCore 0.9.9):"
 	@echo "  make legacy-all                     Build EFI from frozen src/* submodules with Xcode"
@@ -68,7 +70,11 @@ dist : ci-dist
 
 # Assemble a release from official acidanthera binaries (used by GitHub Actions).
 ci-dist :
-	./scripts/package-release.sh --version $(RELEASE_VERSION)
+	./scripts/package-release.sh --variant standard --version $(RELEASE_VERSION)
+
+# Assemble the experimental Intel Xe-LP iGPU variant (b00t0x/WhateverXe + AMFIAnchor).
+dist-xe :
+	./scripts/package-release.sh --variant xe --version $(RELEASE_VERSION)
 
 # Mandatory before bumping OpenCore: show changelog + Sample.plist schema delta.
 review :
@@ -77,6 +83,16 @@ review :
 # Fail if QEMU/KVM-required config values drifted.
 check :
 	python3 scripts/check-kvm-compat.py EFI/OC/config.plist
+
+# Verify the deterministic Xe overlay (and staged iMac20,1 USB port map) without touching EFI/.
+check-xe :
+	@tmp=$$(mktemp -d -t kvm-oc-xe.XXXXXX) && \
+	trap 'rm -rf "$$tmp"' EXIT && \
+	mkdir -p "$$tmp/EFI/OC/Kexts" && \
+	cp -a EFI/OC/config.plist "$$tmp/EFI/OC/config.plist" && \
+	cp -a EFI/OC/Kexts/USBPorts.kext EFI/OC/Kexts/USBPorts-Tahoe.kext "$$tmp/EFI/OC/Kexts/" && \
+	python3 scripts/apply_xe_overlay.py "$$tmp/EFI/OC/config.plist" --efi-root "$$tmp/EFI" --in-place && \
+	python3 scripts/check-kvm-compat.py "$$tmp/EFI/OC/config.plist" --contract scripts/kvm-compat-xe.json
 
 # Legacy macOS-only source build from upstream v21 submodules (OpenCore 0.9.9).
 # Produces a GPT disk image (.dmg), not a CD-ROM ISO. Prefer `make dist` / `make ci-dist`.

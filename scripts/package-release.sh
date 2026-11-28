@@ -10,6 +10,7 @@ VERSIONS_FILE="${ROOT}/scripts/component-versions.env"
 [[ -f "${VERSIONS_FILE}" ]] && source "${VERSIONS_FILE}"
 
 RELEASE_VERSION="${RELEASE_VERSION:-}"
+VARIANT="${VARIANT:-standard}"
 OPENCORE_VERSION="${OPENCORE_VERSION:-1.0.8}"
 LILU_VERSION="${LILU_VERSION:-latest}"
 WHATEVERGREEN_VERSION="${WHATEVERGREEN_VERSION:-latest}"
@@ -17,7 +18,11 @@ VIRTUALSMC_VERSION="${VIRTUALSMC_VERSION:-latest}"
 APPLEALC_VERSION="${APPLEALC_VERSION:-latest}"
 BRCMPATCHRAM_VERSION="${BRCMPATCHRAM_VERSION:-latest}"
 CRYPTEXFIXUP_VERSION="${CRYPTEXFIXUP_VERSION:-latest}"
+RESTRICTEVENTS_VERSION="${RESTRICTEVENTS_VERSION:-latest}"
 OCBINARYDATA_COMMIT="${OCBINARYDATA_COMMIT:-640e7e9240938f2529e725351e1e1150dc3569db}"
+WHATEVERXE_VERSION="${WHATEVERXE_VERSION:-latest}"
+AMFIANCHOR_VERSION="${AMFIANCHOR_VERSION:-latest}"
+WHATEVERXE_GRAPHICS_VERSION="${WHATEVERXE_GRAPHICS_VERSION:-0.4.5}"
 # AudioDxe.efi is not bundled and AudioSupport is false; omitting the ~7 MiB
 # Resources/Audio files keeps the El Torito FAT16 ESP comfortably under 32 MiB.
 INCLUDE_AUDIO_RESOURCES="${INCLUDE_AUDIO_RESOURCES:-false}"
@@ -35,6 +40,8 @@ usage() {
 Usage: package-release.sh [options]
 
   --version NAME          Release name used in filenames (e.g. v23)
+  --variant NAME          Build variant: "standard" (default, WhateverGreen)
+                          or "xe" (experimental Intel Xe-LP iGPU via WhateverXe)
   --opencore TAG          OpenCorePkg release tag or "latest"
   --use-latest            Resolve every component to its latest GitHub release
                           (still requires the KVM contract check to pass)
@@ -42,8 +49,8 @@ Usage: package-release.sh [options]
   --out-dir DIR           Output directory (default: ./dist)
   -h, --help              Show this help
 
-Environment variables of the same names (RELEASE_VERSION, OPENCORE_VERSION,
-LILU_VERSION, ...) also work. Component pins live in
+Environment variables of the same names (RELEASE_VERSION, VARIANT,
+OPENCORE_VERSION, LILU_VERSION, ...) also work. Component pins live in
 scripts/component-versions.env.
 EOF
 }
@@ -51,6 +58,7 @@ EOF
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --version) RELEASE_VERSION="$2"; shift 2 ;;
+    --variant) VARIANT="$2"; shift 2 ;;
     --opencore) OPENCORE_VERSION="$2"; shift 2 ;;
     --use-latest) USE_LATEST=true; shift ;;
     --work-dir) WORK_DIR="$2"; shift 2 ;;
@@ -59,6 +67,11 @@ while [[ $# -gt 0 ]]; do
     *) echo "unknown argument: $1" >&2; usage >&2; exit 2 ;;
   esac
 done
+
+case "${VARIANT}" in
+  standard|xe) ;;
+  *) echo "unknown variant: ${VARIANT} (expected 'standard' or 'xe')" >&2; exit 2 ;;
+esac
 
 need() {
   command -v "$1" >/dev/null 2>&1 || {
@@ -74,7 +87,7 @@ need python3
 need git
 
 DOWNLOADS="${WORK_DIR}/downloads"
-STAGE="${WORK_DIR}/stage"
+STAGE="${WORK_DIR}/stage-${VARIANT}"
 EFI="${STAGE}/EFI"
 
 mkdir -p "${DOWNLOADS}" "${STAGE}" "${OUT_DIR}"
@@ -157,33 +170,68 @@ copy_kext() {
 
 OPENCORE_VERSION="$(resolve_tag acidanthera/OpenCorePkg "${OPENCORE_VERSION}")"
 LILU_VERSION="$(resolve_tag acidanthera/Lilu "${LILU_VERSION}")"
-WHATEVERGREEN_VERSION="$(resolve_tag acidanthera/WhateverGreen "${WHATEVERGREEN_VERSION}")"
 VIRTUALSMC_VERSION="$(resolve_tag acidanthera/VirtualSMC "${VIRTUALSMC_VERSION}")"
 APPLEALC_VERSION="$(resolve_tag acidanthera/AppleALC "${APPLEALC_VERSION}")"
 BRCMPATCHRAM_VERSION="$(resolve_tag acidanthera/BrcmPatchRAM "${BRCMPATCHRAM_VERSION}")"
 CRYPTEXFIXUP_VERSION="$(resolve_tag acidanthera/CryptexFixup "${CRYPTEXFIXUP_VERSION}")"
+RESTRICTEVENTS_VERSION="$(resolve_tag acidanthera/RestrictEvents "${RESTRICTEVENTS_VERSION}")"
+if [[ "${VARIANT}" == "xe" ]]; then
+  WHATEVERXE_VERSION="$(resolve_tag b00t0x/WhateverXe "${WHATEVERXE_VERSION}")"
+  AMFIANCHOR_VERSION="$(resolve_tag b00t0x/AMFIAnchor "${AMFIANCHOR_VERSION}")"
+else
+  WHATEVERGREEN_VERSION="$(resolve_tag acidanthera/WhateverGreen "${WHATEVERGREEN_VERSION}")"
+fi
 
 if [[ -z "${RELEASE_VERSION}" ]]; then
   RELEASE_VERSION="oc-${OPENCORE_VERSION}"
 fi
 
-echo "=== packaging ${RELEASE_VERSION} ==="
-echo "OpenCore      ${OPENCORE_VERSION}"
-echo "Lilu          ${LILU_VERSION}"
-echo "WhateverGreen ${WHATEVERGREEN_VERSION}"
-echo "VirtualSMC    ${VIRTUALSMC_VERSION}"
-echo "AppleALC      ${APPLEALC_VERSION}"
-echo "BrcmPatchRAM  ${BRCMPATCHRAM_VERSION}"
-echo "CryptexFixup  ${CRYPTEXFIXUP_VERSION}"
+echo "=== packaging ${RELEASE_VERSION} (variant: ${VARIANT}) ==="
+echo "OpenCore       ${OPENCORE_VERSION}"
+echo "Lilu           ${LILU_VERSION}"
+if [[ "${VARIANT}" == "xe" ]]; then
+  echo "WhateverXe     ${WHATEVERXE_VERSION}"
+  echo "AMFIAnchor     ${AMFIANCHOR_VERSION}"
+else
+  echo "WhateverGreen  ${WHATEVERGREEN_VERSION}"
+fi
+echo "VirtualSMC     ${VIRTUALSMC_VERSION}"
+echo "AppleALC       ${APPLEALC_VERSION}"
+echo "BrcmPatchRAM   ${BRCMPATCHRAM_VERSION}"
+echo "CryptexFixup   ${CRYPTEXFIXUP_VERSION}"
+echo "RestrictEvents ${RESTRICTEVENTS_VERSION}"
 
 OC_ZIP="${DOWNLOADS}/OpenCore-${OPENCORE_VERSION}-RELEASE.zip"
 download_asset acidanthera/OpenCorePkg "${OPENCORE_VERSION}" "OpenCore-*-RELEASE.zip" "${OC_ZIP}"
 download_asset acidanthera/Lilu "${LILU_VERSION}" "Lilu-*-RELEASE.zip" "${DOWNLOADS}/Lilu-${LILU_VERSION}-RELEASE.zip"
-download_asset acidanthera/WhateverGreen "${WHATEVERGREEN_VERSION}" "WhateverGreen-*-RELEASE.zip" "${DOWNLOADS}/WhateverGreen-${WHATEVERGREEN_VERSION}-RELEASE.zip"
 download_asset acidanthera/VirtualSMC "${VIRTUALSMC_VERSION}" "VirtualSMC-*-RELEASE.zip" "${DOWNLOADS}/VirtualSMC-${VIRTUALSMC_VERSION}-RELEASE.zip"
 download_asset acidanthera/AppleALC "${APPLEALC_VERSION}" "AppleALC-*-RELEASE.zip" "${DOWNLOADS}/AppleALC-${APPLEALC_VERSION}-RELEASE.zip"
 download_asset acidanthera/BrcmPatchRAM "${BRCMPATCHRAM_VERSION}" "BrcmPatchRAM-*-RELEASE.zip" "${DOWNLOADS}/BrcmPatchRAM-${BRCMPATCHRAM_VERSION}-RELEASE.zip"
 download_asset acidanthera/CryptexFixup "${CRYPTEXFIXUP_VERSION}" "CryptexFixup-*-RELEASE.zip" "${DOWNLOADS}/CryptexFixup-${CRYPTEXFIXUP_VERSION}-RELEASE.zip"
+download_asset acidanthera/RestrictEvents "${RESTRICTEVENTS_VERSION}" "RestrictEvents-*-RELEASE.zip" "${DOWNLOADS}/RestrictEvents-${RESTRICTEVENTS_VERSION}-RELEASE.zip"
+
+if [[ "${VARIANT}" == "xe" ]]; then
+  download_asset b00t0x/WhateverXe "${WHATEVERXE_VERSION}" "WhateverXe-*-RELEASE.zip" "${DOWNLOADS}/WhateverXe-${WHATEVERXE_VERSION}-RELEASE.zip"
+  download_asset b00t0x/AMFIAnchor "${AMFIANCHOR_VERSION}" "AMFIAnchor-*-Release.zip" "${DOWNLOADS}/AMFIAnchor-${AMFIANCHOR_VERSION}-Release.zip"
+  INJECTOR_PLIST="${DOWNLOADS}/AMFIAnchorInjector-${AMFIANCHOR_VERSION}-Info.plist"
+  if [[ ! -s "${INJECTOR_PLIST}" ]]; then
+    echo "downloading b00t0x/AMFIAnchor@${AMFIANCHOR_VERSION} AMFIAnchorInjector.kext Info.plist"
+    curl -fsSL --retry 3 --retry-delay 2 \
+      -o "${INJECTOR_PLIST}" \
+      "https://raw.githubusercontent.com/b00t0x/AMFIAnchor/${AMFIANCHOR_VERSION}/Injectors/AMFIAnchorInjector.kext/Contents/Info.plist"
+  else
+    echo "reusing ${INJECTOR_PLIST}"
+  fi
+  python3 - "${INJECTOR_PLIST}" <<'PY'
+import plistlib, sys
+from pathlib import Path
+data = plistlib.loads(Path(sys.argv[1]).read_bytes())
+if data.get("CFBundleIdentifier") != "org.b00t0x.AMFIAnchorInjector":
+    raise SystemExit("unexpected AMFIAnchorInjector Info.plist bundle identifier")
+PY
+else
+  download_asset acidanthera/WhateverGreen "${WHATEVERGREEN_VERSION}" "WhateverGreen-*-RELEASE.zip" "${DOWNLOADS}/WhateverGreen-${WHATEVERGREEN_VERSION}-RELEASE.zip"
+fi
 
 OC_EXTRACT="${WORK_DIR}/opencore"
 rm -rf "${OC_EXTRACT}"
@@ -210,18 +258,34 @@ extract_zip() {
   unzip -q -o "${zip}" -d "${dest}"
 }
 
-KEXTS_TMP="${WORK_DIR}/kexts"
+KEXTS_TMP="${WORK_DIR}/kexts-${VARIANT}"
 extract_zip "${DOWNLOADS}/Lilu-${LILU_VERSION}-RELEASE.zip" "${KEXTS_TMP}/Lilu"
-extract_zip "${DOWNLOADS}/WhateverGreen-${WHATEVERGREEN_VERSION}-RELEASE.zip" "${KEXTS_TMP}/WhateverGreen"
 extract_zip "${DOWNLOADS}/VirtualSMC-${VIRTUALSMC_VERSION}-RELEASE.zip" "${KEXTS_TMP}/VirtualSMC"
 extract_zip "${DOWNLOADS}/AppleALC-${APPLEALC_VERSION}-RELEASE.zip" "${KEXTS_TMP}/AppleALC"
 extract_zip "${DOWNLOADS}/BrcmPatchRAM-${BRCMPATCHRAM_VERSION}-RELEASE.zip" "${KEXTS_TMP}/BrcmPatchRAM"
 extract_zip "${DOWNLOADS}/CryptexFixup-${CRYPTEXFIXUP_VERSION}-RELEASE.zip" "${KEXTS_TMP}/CryptexFixup"
+extract_zip "${DOWNLOADS}/RestrictEvents-${RESTRICTEVENTS_VERSION}-RELEASE.zip" "${KEXTS_TMP}/RestrictEvents"
 
 copy_kext "${KEXTS_TMP}/Lilu/Lilu.kext" Lilu.kext
-copy_kext "${KEXTS_TMP}/WhateverGreen/WhateverGreen.kext" WhateverGreen.kext
 copy_kext "${KEXTS_TMP}/AppleALC/AppleALC.kext" AppleALC.kext
 copy_kext "${KEXTS_TMP}/CryptexFixup/CryptexFixup.kext" CryptexFixup.kext
+copy_kext "${KEXTS_TMP}/RestrictEvents/RestrictEvents.kext" RestrictEvents.kext
+
+if [[ "${VARIANT}" == "xe" ]]; then
+  rm -rf "${EFI}/OC/Kexts/WhateverGreen.kext"
+  extract_zip "${DOWNLOADS}/WhateverXe-${WHATEVERXE_VERSION}-RELEASE.zip" "${KEXTS_TMP}/WhateverXe"
+  extract_zip "${DOWNLOADS}/AMFIAnchor-${AMFIANCHOR_VERSION}-Release.zip" "${KEXTS_TMP}/AMFIAnchor"
+  copy_kext "${KEXTS_TMP}/WhateverXe/WhateverXe.kext" WhateverXe.kext
+  AMFI_KEXT="$(find "${KEXTS_TMP}/AMFIAnchor" -maxdepth 2 -type d -name 'AMFIAnchor.kext' | head -n 1)"
+  [[ -n "${AMFI_KEXT}" ]] || { echo "AMFIAnchor.kext not found in release zip" >&2; exit 1; }
+  copy_kext "${AMFI_KEXT}" AMFIAnchor.kext
+  rm -rf "${EFI}/OC/Kexts/AMFIAnchorInjector.kext"
+  mkdir -p "${EFI}/OC/Kexts/AMFIAnchorInjector.kext/Contents"
+  cp -a "${INJECTOR_PLIST}" "${EFI}/OC/Kexts/AMFIAnchorInjector.kext/Contents/Info.plist"
+else
+  extract_zip "${DOWNLOADS}/WhateverGreen-${WHATEVERGREEN_VERSION}-RELEASE.zip" "${KEXTS_TMP}/WhateverGreen"
+  copy_kext "${KEXTS_TMP}/WhateverGreen/WhateverGreen.kext" WhateverGreen.kext
+fi
 
 if [[ -d "${KEXTS_TMP}/VirtualSMC/Kexts/VirtualSMC.kext" ]]; then
   copy_kext "${KEXTS_TMP}/VirtualSMC/Kexts/VirtualSMC.kext" VirtualSMC.kext
@@ -246,7 +310,9 @@ else
 fi
 git -C "${OCBD_DIR}" checkout --force -q FETCH_HEAD
 OCBINARYDATA_RESOLVED="$(git -C "${OCBD_DIR}" rev-parse --short=12 HEAD)"
-echo "OcBinaryData  ${OCBINARYDATA_RESOLVED}"
+echo "OcBinaryData   ${OCBINARYDATA_RESOLVED}"
+
+cp -a "${OCBD_DIR}/Drivers/apfs_aligned.efi" "${EFI}/OC/Drivers/apfs_aligned.efi"
 
 rm -rf "${EFI}/OC/Resources"
 mkdir -p "${EFI}/OC/Resources/Audio"
@@ -257,6 +323,11 @@ if [[ "${INCLUDE_AUDIO_RESOURCES}" == "true" ]]; then
   cp -a "${OCBD_DIR}/Resources/Audio/." "${EFI}/OC/Resources/Audio/"
 fi
 find "${EFI}/OC/Resources" -name '.DS_Store' -delete
+
+if [[ "${VARIANT}" == "xe" ]]; then
+  echo "=== applying WhateverXe config overlay ==="
+  python3 "${ROOT}/scripts/apply_xe_overlay.py" "${EFI}/OC/config.plist" --efi-root "${EFI}" --in-place
+fi
 
 python3 "${ROOT}/scripts/ensure_oc_config.py" \
   "${EFI}/OC/config.plist" \
@@ -274,21 +345,28 @@ case "$(uname -s)" in
 esac
 if [[ -n "${OCVALIDATE}" && -f "${OCVALIDATE}" ]]; then
   chmod +x "${OCVALIDATE}"
-  echo "=== ocvalidate ==="
+  echo "=== ocvalidate (${VARIANT}) ==="
   "${OCVALIDATE}" "${EFI}/OC/config.plist"
 fi
 
-echo "=== KVM compatibility contract ==="
-python3 "${ROOT}/scripts/check-kvm-compat.py" "${EFI}/OC/config.plist" --efi-root "${EFI}"
+CONTRACT="${ROOT}/scripts/kvm-compat.json"
+if [[ "${VARIANT}" == "xe" ]]; then
+  CONTRACT="${ROOT}/scripts/kvm-compat-xe.json"
+fi
 
-echo "=== upgrade review ${PINNED_OPENCORE} -> ${OPENCORE_VERSION} ==="
-python3 "${ROOT}/scripts/review-upgrade.py" \
-  --from "${PINNED_OPENCORE}" \
-  --to "${OPENCORE_VERSION}" \
-  --config "${ROOT}/EFI/OC/config.plist" \
-  --sample "${OC_EXTRACT}/Docs/Sample.plist" \
-  --changelog "${OC_EXTRACT}/Docs/Changelog.md" \
-  --output "${OUT_DIR}/upgrade-review.md"
+echo "=== KVM compatibility contract (${VARIANT}) ==="
+python3 "${ROOT}/scripts/check-kvm-compat.py" "${EFI}/OC/config.plist" --contract "${CONTRACT}" --efi-root "${EFI}"
+
+if [[ "${VARIANT}" == "standard" || ! -f "${OUT_DIR}/upgrade-review.md" ]]; then
+  echo "=== upgrade review ${PINNED_OPENCORE} -> ${OPENCORE_VERSION} ==="
+  python3 "${ROOT}/scripts/review-upgrade.py" \
+    --from "${PINNED_OPENCORE}" \
+    --to "${OPENCORE_VERSION}" \
+    --config "${ROOT}/EFI/OC/config.plist" \
+    --sample "${OC_EXTRACT}/Docs/Sample.plist" \
+    --changelog "${OC_EXTRACT}/Docs/Changelog.md" \
+    --output "${OUT_DIR}/upgrade-review.md"
+fi
 
 required=(
   "${EFI}/BOOT/BOOTx64.efi"
@@ -297,29 +375,53 @@ required=(
   "${EFI}/OC/Drivers/OpenRuntime.efi"
   "${EFI}/OC/Drivers/OpenHfsPlus.efi"
   "${EFI}/OC/Drivers/OpenCanopy.efi"
+  "${EFI}/OC/Drivers/OpenPartitionDxe.efi"
+  "${EFI}/OC/Drivers/ResetNvramEntry.efi"
+  "${EFI}/OC/Drivers/apfs_aligned.efi"
   "${EFI}/OC/Tools/Shell.efi"
   "${EFI}/OC/Kexts/Lilu.kext/Contents/MacOS/Lilu"
-  "${EFI}/OC/Kexts/WhateverGreen.kext/Contents/MacOS/WhateverGreen"
+  "${EFI}/OC/Kexts/RestrictEvents.kext/Contents/MacOS/RestrictEvents"
   "${EFI}/OC/Kexts/AppleALC.kext/Contents/MacOS/AppleALC"
   "${EFI}/OC/Kexts/VirtualSMC.kext/Contents/MacOS/VirtualSMC"
   "${EFI}/OC/Kexts/CryptexFixup.kext/Contents/MacOS/CryptexFixup"
   "${EFI}/OC/Kexts/BlueToolFixup.kext/Contents/MacOS/BlueToolFixup"
   "${EFI}/OC/Kexts/USBPorts.kext/Contents/Info.plist"
+  "${EFI}/OC/Kexts/USBPorts-Tahoe.kext/Contents/Info.plist"
+  "${EFI}/OC/Kexts/AGPMInjector.kext/Contents/Info.plist"
   "${EFI}/OC/ACPI/SSDT-EC.aml"
   "${EFI}/OC/Resources/Image"
 )
+if [[ "${VARIANT}" == "xe" ]]; then
+  required+=(
+    "${EFI}/OC/Kexts/AMFIAnchor.kext/Contents/MacOS/AMFIAnchor"
+    "${EFI}/OC/Kexts/AMFIAnchorInjector.kext/Contents/Info.plist"
+    "${EFI}/OC/Kexts/WhateverXe.kext/Contents/MacOS/WhateverXe"
+  )
+else
+  required+=(
+    "${EFI}/OC/Kexts/WhateverGreen.kext/Contents/MacOS/WhateverGreen"
+  )
+fi
 for path in "${required[@]}"; do
   [[ -e "${path}" ]] || { echo "missing required file: ${path}" >&2; exit 1; }
 done
 
-ISO="${OUT_DIR}/OpenCore-${RELEASE_VERSION}.iso"
-ZIP="${OUT_DIR}/OpenCoreEFIFolder-${RELEASE_VERSION}.zip"
-NOTES="${OUT_DIR}/release-notes.md"
-SUMS="${OUT_DIR}/SHA256SUMS"
+VARIANT_SUFFIX=""
+if [[ "${VARIANT}" == "xe" ]]; then
+  VARIANT_SUFFIX="-xe"
+fi
+ARTIFACT_ID="${RELEASE_VERSION}${VARIANT_SUFFIX}"
+
+ISO="${OUT_DIR}/OpenCore-${ARTIFACT_ID}.iso"
+ZIP="${OUT_DIR}/OpenCoreEFIFolder-${ARTIFACT_ID}.zip"
+NOTES="${OUT_DIR}/release-notes${VARIANT_SUFFIX}.md"
+SUMS="${OUT_DIR}/SHA256SUMS${VARIANT_SUFFIX}"
 PDF="${OUT_DIR}/Configuration.pdf"
 
-rm -f "${ISO}" "${ISO}.gz" "${ZIP}" "${NOTES}" "${SUMS}" "${PDF}" "${OUT_DIR}/versions.txt"
-cp -a "${OC_EXTRACT}/Docs/Configuration.pdf" "${PDF}"
+rm -f "${ISO}" "${ISO}.gz" "${ZIP}" "${NOTES}" "${SUMS}" "${OUT_DIR}/versions.txt"
+if [[ "${VARIANT}" == "standard" || ! -f "${PDF}" ]]; then
+  cp -a "${OC_EXTRACT}/Docs/Configuration.pdf" "${PDF}"
+fi
 
 (
   cd "${STAGE}"
@@ -365,8 +467,8 @@ create_fat_esp() {
 create_uefi_iso() {
   local iso="$1"
   need xorriso
-  local fat="${WORK_DIR}/efiboot.img"
-  local root="${WORK_DIR}/iso-root"
+  local fat="${WORK_DIR}/efiboot-${VARIANT}.img"
+  local root="${WORK_DIR}/iso-root-${VARIANT}"
   local efi_kb mb
   efi_kb="$(du -sk "${EFI}" | awk '{print $1}')"
   # Leave filesystem/headroom space, but stay below 32 MiB so xorriso writes
@@ -435,57 +537,108 @@ create_uefi_iso "${ISO}"
 
 gzip -f --keep "${ISO}"
 
-{
-  echo "# ${RELEASE_VERSION} — OpenCore ${OPENCORE_VERSION} for QEMU/KVM"
-  echo
-  echo "Assembled from official acidanthera RELEASE builds, plus this repository's"
-  echo "QEMU/KVM \`config.plist\`, ACPI tables, and custom kexts."
-  echo
-  echo "| Component | Version |"
-  echo "| --- | --- |"
-  echo "| OpenCorePkg | ${OPENCORE_VERSION} |"
-  echo "| Lilu | ${LILU_VERSION} |"
-  echo "| WhateverGreen | ${WHATEVERGREEN_VERSION} |"
-  echo "| VirtualSMC | ${VIRTUALSMC_VERSION} |"
-  echo "| AppleALC | ${APPLEALC_VERSION} |"
-  echo "| BrcmPatchRAM | ${BRCMPATCHRAM_VERSION} |"
-  echo "| CryptexFixup | ${CRYPTEXFIXUP_VERSION} |"
-  echo "| OcBinaryData | \`${OCBINARYDATA_RESOLVED}\` |"
-  echo
-  echo "## Assets"
-  echo
-  echo "- \`OpenCore-${RELEASE_VERSION}.iso\` — real ISO 9660 + UEFI El Torito image. Upload it to the ISO store and attach it as a CD-ROM. Do not convert it to a hard disk."
-  echo "- \`OpenCore-${RELEASE_VERSION}.iso.gz\` — the same ISO, gzipped."
-  echo "- \`OpenCoreEFIFolder-${RELEASE_VERSION}.zip\` — raw \`EFI/\` folder."
-  echo "- \`Configuration.pdf\` — OpenCore ${OPENCORE_VERSION} manual."
-  echo "- \`upgrade-review.md\` — changelog between the previously pinned OpenCore and this build. Read it before replacing a working VM disk."
-  echo
-  echo "This image keeps the QEMU/KVM contract in \`scripts/kvm-compat.json\`. Do not copy Sample.plist over \`EFI/OC/config.plist\`."
-  echo
-  echo "Notes:"
-  echo "- Regenerate \`PlatformInfo -> Generic\` (\`MLB\`, \`SystemSerialNumber\`, \`SystemUUID\`, \`ROM\`) in a private copy before signing into Apple ID / iCloud / iMessage."
-  echo "- Default SMBIOS \`iMacPro1,1\` supports through macOS 15 Sequoia; macOS 26 Tahoe requires a newer SMBIOS (such as \`MacPro7,1\` or \`iMac20,1\`)."
-  echo "- If switching from another OpenCore ISO, Reset NVRAM (or clear \`efidisk0\`) so stale \`Boot####\` entries do not hide volumes."
-  echo
-  echo "Rebuild locally with \`./scripts/package-release.sh --version ${RELEASE_VERSION} --opencore ${OPENCORE_VERSION}\`."
-} > "${NOTES}"
+if [[ "${VARIANT}" == "xe" ]]; then
+  {
+    echo "## Experimental Intel Xe-LP iGPU Variant (\`${ARTIFACT_ID}\`)"
+    echo
+    echo "Separate experimental OpenCore image for **VFIO Intel Xe-LP iGPU passthrough** (e.g. 12th/13th/14th-gen UHD 730 / UHD 770) using [b00t0x/WhateverXe](https://github.com/b00t0x/WhateverXe) and [b00t0x/AMFIAnchor](https://github.com/b00t0x/AMFIAnchor)."
+    echo
+    echo "**Strict boundary:** Do **NOT** use this \`-xe\` image for AMD dGPUs (RX 580 / RX 6600 XT, etc.) or VMs without an Intel Xe-LP iGPU — \`WhateverGreen.kext\` is intentionally omitted and disabled because it conflicts with \`WhateverXe.kext\`. Use the standard \`OpenCore-${RELEASE_VERSION}.iso\` for all other setups."
+    echo
+    echo "| Component | Version |"
+    echo "| --- | --- |"
+    echo "| OpenCorePkg | ${OPENCORE_VERSION} |"
+    echo "| Lilu | ${LILU_VERSION} |"
+    echo "| WhateverXe | ${WHATEVERXE_VERSION} |"
+    echo "| AMFIAnchor (+ AMFIAnchorInjector) | ${AMFIANCHOR_VERSION} |"
+    echo "| Companion guest pkg (install inside macOS) | [WhateverXe-Graphics ${WHATEVERXE_GRAPHICS_VERSION}](https://github.com/b00t0x/WhateverXe-Graphics/releases) |"
+    echo "| VirtualSMC (disabled) | ${VIRTUALSMC_VERSION} |"
+    echo "| AppleALC | ${APPLEALC_VERSION} |"
+    echo "| BrcmPatchRAM | ${BRCMPATCHRAM_VERSION} |"
+    echo "| CryptexFixup | ${CRYPTEXFIXUP_VERSION} |"
+    echo "| RestrictEvents | ${RESTRICTEVENTS_VERSION} |"
+    echo "| OcBinaryData | \`${OCBINARYDATA_RESOLVED}\` |"
+    echo
+    echo "### Experimental Xe Assets"
+    echo
+    echo "- \`OpenCore-${ARTIFACT_ID}.iso\` — real ISO 9660 + UEFI El Torito CD-ROM image (\`iMac20,1\`, \`csr-active-config=0x803\`, \`-allow3d -disablegfxfirmware\`, validated by \`scripts/kvm-compat-xe.json\`)."
+    echo "- \`OpenCore-${ARTIFACT_ID}.iso.gz\` — the same ISO, gzipped."
+    echo "- \`OpenCoreEFIFolder-${ARTIFACT_ID}.zip\` — raw \`EFI/\` folder."
+    echo
+    echo "### Required post-boot & host steps (not in this ISO)"
+    echo
+    echo "- Host/QEMU/Proxmox: full VFIO iGPU PF passthrough on root bus \`pcie.0\` (\`addr=0x2\`) with \`x-igd-opregion=on\`, 96 MiB DVMT (\`x-igd-gms=3\` if host BIOS cannot set 96 MiB), and Gen12 GOP ROM. Intel SR-IOV VFs are unsupported. See \`docs/whateverxe.md\` / \`docs/whateverxe.en.md\`."
+    echo "- Guest macOS: boot a supported macOS build and install the matching \`WhateverXe-Graphics-${WHATEVERXE_GRAPHICS_VERSION}.pkg\` inside macOS, then reboot."
+    echo "- Regenerate unique \`iMac20,1\` SMBIOS fields (\`MLB\`, \`SystemSerialNumber\`, \`SystemUUID\`, \`ROM\`) in a private copy before signing into Apple services."
+    echo
+    echo "Rebuild locally with \`./scripts/package-release.sh --variant xe --version ${RELEASE_VERSION} --opencore ${OPENCORE_VERSION}\`."
+  } > "${NOTES}"
 
-(
-  cd "${OUT_DIR}"
-  if command -v sha256sum >/dev/null 2>&1; then
-    sha256sum "OpenCore-${RELEASE_VERSION}.iso" "OpenCore-${RELEASE_VERSION}.iso.gz" "OpenCoreEFIFolder-${RELEASE_VERSION}.zip" Configuration.pdf upgrade-review.md > SHA256SUMS
-  else
-    shasum -a 256 "OpenCore-${RELEASE_VERSION}.iso" "OpenCore-${RELEASE_VERSION}.iso.gz" "OpenCoreEFIFolder-${RELEASE_VERSION}.zip" Configuration.pdf upgrade-review.md > SHA256SUMS
-  fi
-)
+  (
+    cd "${OUT_DIR}"
+    if command -v sha256sum >/dev/null 2>&1; then
+      sha256sum "OpenCore-${ARTIFACT_ID}.iso" "OpenCore-${ARTIFACT_ID}.iso.gz" "OpenCoreEFIFolder-${ARTIFACT_ID}.zip" > "${SUMS}"
+    else
+      shasum -a 256 "OpenCore-${ARTIFACT_ID}.iso" "OpenCore-${ARTIFACT_ID}.iso.gz" "OpenCoreEFIFolder-${ARTIFACT_ID}.zip" > "${SUMS}"
+    fi
+  )
+else
+  {
+    echo "# ${RELEASE_VERSION} — OpenCore ${OPENCORE_VERSION} for QEMU/KVM"
+    echo
+    echo "Assembled from official acidanthera RELEASE builds, plus this repository's"
+    echo "QEMU/KVM \`config.plist\`, ACPI tables, and custom kexts."
+    echo
+    echo "| Component | Version |"
+    echo "| --- | --- |"
+    echo "| OpenCorePkg | ${OPENCORE_VERSION} |"
+    echo "| Lilu | ${LILU_VERSION} |"
+    echo "| WhateverGreen | ${WHATEVERGREEN_VERSION} |"
+    echo "| VirtualSMC | ${VIRTUALSMC_VERSION} |"
+    echo "| AppleALC | ${APPLEALC_VERSION} |"
+    echo "| BrcmPatchRAM | ${BRCMPATCHRAM_VERSION} |"
+    echo "| CryptexFixup | ${CRYPTEXFIXUP_VERSION} |"
+    echo "| RestrictEvents | ${RESTRICTEVENTS_VERSION} |"
+    echo "| OcBinaryData | \`${OCBINARYDATA_RESOLVED}\` |"
+    echo
+    echo "## Assets"
+    echo
+    echo "- \`OpenCore-${RELEASE_VERSION}.iso\` — real ISO 9660 + UEFI El Torito image. Upload it to the ISO store and attach it as a CD-ROM. Do not convert it to a hard disk."
+    echo "- \`OpenCore-${RELEASE_VERSION}.iso.gz\` — the same ISO, gzipped."
+    echo "- \`OpenCoreEFIFolder-${RELEASE_VERSION}.zip\` — raw \`EFI/\` folder."
+    echo "- \`Configuration.pdf\` — OpenCore ${OPENCORE_VERSION} manual."
+    echo "- \`upgrade-review.md\` — changelog between the previously pinned OpenCore and this build. Read it before replacing a working VM disk."
+    echo
+    echo "This image keeps the QEMU/KVM contract in \`scripts/kvm-compat.json\`. Do not copy Sample.plist over \`EFI/OC/config.plist\`."
+    echo
+    echo "Notes:"
+    echo "- Regenerate \`PlatformInfo -> Generic\` (\`MLB\`, \`SystemSerialNumber\`, \`SystemUUID\`, \`ROM\`) in a private copy before signing into Apple ID / iCloud / iMessage."
+    echo "- Default SMBIOS is now \`MacPro7,1\` (with \`RestrictEvents.kext\`), supporting macOS 10.15.1 Catalina through **macOS 26 Tahoe** (the final x86_64 macOS release; macOS 27 Golden Gate is Apple Silicon-only)."
+    echo "- macOS 26 Tahoe removed \`AppleHDA\`: \`AppleALC.kext\` remains enabled for Catalina–Sequoia; on Tahoe use HDMI/DP audio, USB audio, or QEMU \`virtio-sound\`."
+    echo "- macOS 26 Tahoe FileVault 2: \`apfs_aligned.efi\` is bundled (disabled by default with \`HideVerbose=true\`); to unlock FileVault 2 volumes on Tahoe, enable \`apfs_aligned.efi\` and set \`UEFI -> APFS -> EnableJumpstart\` to \`false\`."
+    echo "- If switching from another OpenCore ISO, Reset NVRAM (or clear \`efidisk0\`) so stale \`Boot####\` entries do not hide volumes."
+    echo
+    echo "Rebuild locally with \`./scripts/package-release.sh --version ${RELEASE_VERSION} --opencore ${OPENCORE_VERSION}\`."
+  } > "${NOTES}"
+
+  (
+    cd "${OUT_DIR}"
+    if command -v sha256sum >/dev/null 2>&1; then
+      sha256sum "OpenCore-${RELEASE_VERSION}.iso" "OpenCore-${RELEASE_VERSION}.iso.gz" "OpenCoreEFIFolder-${RELEASE_VERSION}.zip" Configuration.pdf upgrade-review.md > "${SUMS}"
+    else
+      shasum -a 256 "OpenCore-${RELEASE_VERSION}.iso" "OpenCore-${RELEASE_VERSION}.iso.gz" "OpenCoreEFIFolder-${RELEASE_VERSION}.zip" Configuration.pdf upgrade-review.md > "${SUMS}"
+    fi
+  )
+fi
 
 if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
   {
     echo "release_version=${RELEASE_VERSION}"
     echo "opencore_version=${OPENCORE_VERSION}"
+    echo "variant=${VARIANT}"
   } >> "${GITHUB_OUTPUT}"
 fi
 
-echo "=== outputs ==="
-ls -lh "${ISO}" "${ISO}.gz" "${ZIP}" "${PDF}" "${SUMS}"
-echo "done ${RELEASE_VERSION}"
+echo "=== outputs (${VARIANT}) ==="
+ls -lh "${ISO}" "${ISO}.gz" "${ZIP}" "${NOTES}" "${SUMS}"
+echo "done ${ARTIFACT_ID}"

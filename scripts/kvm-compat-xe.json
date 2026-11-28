@@ -1,0 +1,345 @@
+{
+  "variant": "xe",
+  "macos_supported": [
+    "Big Sur 11.7.11",
+    "Monterey 12.7.6",
+    "Ventura 13.7.8",
+    "Sonoma 14.8.9",
+    "Sequoia 15.8.x",
+    "Tahoe 26.7+"
+  ],
+  "settings": [
+    {
+      "path": ["Kernel", "Emulate", "DummyPowerManagement"],
+      "equals": true,
+      "why_en": "QEMU has no real SMC/power-management. Do not turn this off.",
+      "why_zh": "QEMU 没有真实 SMC/电源管理，禁止关掉。"
+    },
+    {
+      "path": ["Kernel", "Quirks", "ProvideCurrentCpuInfo"],
+      "equals": true,
+      "why_en": "Required for QEMU host-passthrough / named CPU topology.",
+      "why_zh": "QEMU host-passthrough / 具名 CPU 拓扑必需。"
+    },
+    {
+      "path": ["Kernel", "Quirks", "ForceSecureBootScheme"],
+      "equals": true,
+      "why_en": "Needed so non-real-Mac SMBIOS can load Apple Secure Boot media.",
+      "why_zh": "非真实 Mac 的 SMBIOS 要能加载 Apple Secure Boot 安装介质。"
+    },
+    {
+      "path": ["Kernel", "Quirks", "SetApfsTrimTimeout"],
+      "equals": 0,
+      "why_en": "TRIM during boot is extremely slow on virtual disks. 0 disables it.",
+      "why_zh": "虚拟磁盘开机跑 TRIM 会极慢，0 表示关闭。"
+    },
+    {
+      "path": ["Booter", "Quirks", "SetupVirtualMap"],
+      "equals": false,
+      "why_en": "Breaks boot on many QEMU/OVMF firmwares. Keep false.",
+      "why_zh": "在不少 QEMU/OVMF 固件上会直接无法引导，必须保持 false。"
+    },
+    {
+      "path": ["Booter", "Quirks", "ClearTaskSwitchBit"],
+      "equals": false,
+      "why_en": "Hyper-V Gen2 32-bit only. Must stay false on KVM.",
+      "why_zh": "只给 Hyper-V Gen2 的 32 位用，KVM 必须保持 false。"
+    },
+    {
+      "path": ["Booter", "Quirks", "AvoidRuntimeDefrag"],
+      "equals": true,
+      "why_en": "Standard boot-stability quirk on QEMU/OVMF.",
+      "why_zh": "引导稳定性开关，QEMU 上保持开启。"
+    },
+    {
+      "path": ["Booter", "Quirks", "EnableSafeModeSlide"],
+      "equals": true,
+      "why_en": "Needed together with ProvideCustomSlide.",
+      "why_zh": "需要和 ProvideCustomSlide 一起开。"
+    },
+    {
+      "path": ["Booter", "Quirks", "EnableWriteUnprotector"],
+      "equals": true,
+      "why_en": "OVMF memory protection; keep enabled.",
+      "why_zh": "OVMF 内存保护相关，保持开启。"
+    },
+    {
+      "path": ["Booter", "Quirks", "ProvideCustomSlide"],
+      "equals": true,
+      "why_en": "Required slide support on virtual firmware.",
+      "why_zh": "虚拟固件上的 slide 支持，必须开。"
+    },
+    {
+      "path": ["UEFI", "Quirks", "RequestBootVarRouting"],
+      "equals": true,
+      "why_en": "Lets OpenCore own Boot#### NVRAM on OVMF.",
+      "why_zh": "让 OpenCore 接管 OVMF 的 Boot#### NVRAM。"
+    },
+    {
+      "path": ["UEFI", "ProtocolOverrides", "FirmwareVolume"],
+      "equals": true,
+      "why_en": "Required for FileVault / Apple firmware volume on OVMF.",
+      "why_zh": "OVMF 上 FileVault / Apple firmware volume 需要。"
+    },
+    {
+      "path": ["UEFI", "Output", "ProvideConsoleGop"],
+      "equals": true,
+      "why_en": "OpenCanopy picker needs GOP on OVMF.",
+      "why_zh": "OVMF 上 OpenCanopy 图形菜单需要 GOP。"
+    },
+    {
+      "path": ["Misc", "Boot", "Timeout"],
+      "equals": 0,
+      "why_en": "A non-zero timeout can make the installer re-enter itself.",
+      "why_zh": "Timeout 非 0 时安装器可能反复进入自己。"
+    },
+    {
+      "path": ["Misc", "Boot", "ShowPicker"],
+      "equals": true,
+      "why_en": "Keep the picker visible so a bad graphics config is recoverable.",
+      "why_zh": "保持选择菜单可见，显卡配置异常时方便回滚。"
+    },
+    {
+      "path": ["Misc", "Boot", "PickerMode"],
+      "equals": "External",
+      "why_en": "Uses OpenCanopy. Do not switch to Builtin unless you drop OpenCanopy.efi.",
+      "why_zh": "走 OpenCanopy。除非去掉 OpenCanopy.efi，不要改成 Builtin。"
+    },
+    {
+      "path": ["Misc", "Security", "SecureBootModel"],
+      "equals": "Disabled",
+      "why_en": "QEMU SMBIOS is not a real Mac. Default/j137 will refuse to boot installers.",
+      "why_zh": "QEMU 的 SMBIOS 不是真机。Default/j137 会拒绝启动安装器。"
+    },
+    {
+      "path": ["Misc", "Security", "Vault"],
+      "equals": "Optional",
+      "why_en": "Sample.plist uses Secure. That bricks unsigned KVM images.",
+      "why_zh": "官方 Sample 默认 Secure，会让未签名的 KVM 镜像无法启动。"
+    },
+    {
+      "path": ["Misc", "Security", "DmgLoading"],
+      "equals": "Any",
+      "why_en": "Required for mkmaciso BaseSystem.dmg when SecureBootModel is Disabled.",
+      "why_zh": "SecureBootModel=Disabled 时识别 mkmaciso 安装镜像必需。"
+    },
+    {
+      "path": ["Booter", "Quirks", "FixupAppleEfiImages"],
+      "equals": true,
+      "why_en": "Needed to load newer Apple installer/recovery EFI images on OVMF.",
+      "why_zh": "OVMF 上加载较新的 Apple 安装器/恢复 EFI 需要打开。"
+    },
+    {
+      "path": ["UEFI", "Quirks", "UnblockFsConnect"],
+      "equals": true,
+      "why_en": "Required to see mkmaciso hybrid installer CDs on OVMF.",
+      "why_zh": "OVMF 识别 mkmaciso 混合安装光盘必需。"
+    },
+    {
+      "path": ["UEFI", "APFS", "EnableJumpstart"],
+      "equals": true,
+      "why_en": "Keep EnableJumpstart true so GlobalConnect and JumpstartHotPlug run for PCI-passthrough NVMe.",
+      "why_zh": "保持 EnableJumpstart=true，确保 GlobalConnect 与 JumpstartHotPlug 对直通 NVMe 生效。"
+    },
+    {
+      "path": ["UEFI", "APFS", "GlobalConnect"],
+      "equals": true,
+      "why_en": "PCI-passthrough NVMe needs full connect before APFS jumpstart.",
+      "why_zh": "PCI 直通的 NVMe 需要先 GlobalConnect 才能露出 Macintosh HD。"
+    },
+    {
+      "path": ["UEFI", "APFS", "JumpstartHotPlug"],
+      "equals": true,
+      "why_en": "Re-run APFS jumpstart when late NVMe/USB devices appear.",
+      "why_zh": "NVMe/USB 后挂上时补跑一次 APFS jumpstart。"
+    },
+    {
+      "path": ["PlatformInfo", "Automatic"],
+      "equals": true,
+      "why_en": "SMBIOS is generated from Generic. Do not switch to manual tables.",
+      "why_zh": "SMBIOS 由 Generic 生成，不要改成手写表。"
+    },
+    {
+      "path": ["PlatformInfo", "Generic", "SystemProductName"],
+      "equals": "iMac20,1",
+      "why_en": "Desktop iGPU-capable SMBIOS covering Big Sur through macOS 26 Tahoe (replaces dGPU-only iMacPro1,1).",
+      "why_zh": "支持桌面核显且覆盖 Big Sur 至 macOS 26 Tahoe 的 SMBIOS（替代纯独显的 iMacPro1,1）。"
+    },
+    {
+      "path": ["PlatformInfo", "UpdateSMBIOSMode"],
+      "equals": "Create",
+      "why_en": "OVMF has no Apple SMBIOS to patch; Create is required.",
+      "why_zh": "OVMF 没有可补丁的 Apple SMBIOS，必须用 Create。"
+    },
+    {
+      "path": ["Kernel", "Emulate", "Cpuid1Data"],
+      "equals_hex": "54060500000000000000000000000000",
+      "why_en": "Keeps macOS booting with both Skylake-Client-v4 and 12th/13th/14th-gen host-passthrough CPUs.",
+      "why_zh": "确保 Skylake-Client-v4 和 12/13/14 代 host-passthrough 都能正常引导，不被未知 CPUID 拦住。"
+    },
+    {
+      "path": ["Kernel", "Emulate", "Cpuid1Mask"],
+      "equals_hex": "ffffff00000000000000000000000000",
+      "why_en": "Applies the family/model/stepping mask for Cpuid1Data.",
+      "why_zh": "Cpuid1Data 的 family/model/stepping 掩码。"
+    },
+    {
+      "path": ["NVRAM", "Add", "7C436110-AB2A-4BBB-A880-FE41995C9F82", "csr-active-config"],
+      "equals_hex": "03080000",
+      "why_en": "WhateverXe Graphics requires csr-active-config=0x803 (03080000) to rebuild and load AuxKC. The standard ISO's 0x0F26 lacks bit 0 (CSR_ALLOW_UNTRUSTED_KEXTS).",
+      "why_zh": "WhateverXe Graphics 需要 csr-active-config=0x803（03080000）才能重建并加载 AuxKC。标准版 ISO 的 0x0F26 缺少 bit 0（CSR_ALLOW_UNTRUSTED_KEXTS）。"
+    },
+    {
+      "path": ["NVRAM", "Add", "7C436110-AB2A-4BBB-A880-FE41995C9F82", "boot-args"],
+      "contains_tokens": ["-allow3d", "-disablegfxfirmware"],
+      "forbids_tokens": ["amfi=0x80"],
+      "why_en": "WhateverXe requires -allow3d and -disablegfxfirmware; keep AMFI enabled (do not pass amfi=0x80).",
+      "why_zh": "WhateverXe 必需 -allow3d 与 -disablegfxfirmware；保持 AMFI 开启，不要加 amfi=0x80。"
+    },
+    {
+      "path": ["NVRAM", "Delete", "7C436110-AB2A-4BBB-A880-FE41995C9F82"],
+      "contains_items": ["boot-args", "csr-active-config"],
+      "why_en": "Clears stale NVRAM csr-active-config when switching from the standard ISO so 0x803 takes effect.",
+      "why_zh": "从标准版 ISO 切换过来时清理旧 NVRAM 里的 csr-active-config，确保 0x803 生效。"
+    }
+  ],
+  "device_properties": {
+    "PciRoot(0x1)/Pci(0x1F,0x0)": {
+      "compatible": "pci8086,2916",
+      "name": "pci8086,2916",
+      "device-id_hex": "162900",
+      "why_en": "ICH9 LPC spoof used by Q35/ICH9 VMs.",
+      "why_zh": "Q35/ICH9 虚拟机的 LPC 伪装。"
+    }
+  },
+  "kexts": [
+    {
+      "bundle": "Lilu.kext",
+      "enabled": true
+    },
+    {
+      "bundle": "AMFIAnchor.kext",
+      "enabled": true,
+      "min": "20.0.0",
+      "max": "25.99.99",
+      "why_en": "Required by WhateverXe Graphics (Big Sur through Tahoe) with AMFI enabled.",
+      "why_zh": "开启 AMFI 时运行 WhateverXe Graphics（Big Sur 至 Tahoe）必需。"
+    },
+    {
+      "bundle": "AMFIAnchorInjector.kext",
+      "enabled": true,
+      "min": "20.0.0",
+      "max": "25.99.99",
+      "why_en": "Provides the b00t0x signing CA anchor for WhateverXe Graphics payloads.",
+      "why_zh": "提供 WhateverXe Graphics 签名载荷所依赖的 CA 锚点。"
+    },
+    {
+      "bundle": "WhateverXe.kext",
+      "enabled": true,
+      "min": "20.0.0",
+      "max": "25.99.99",
+      "why_en": "Intel Xe-LP iGPU Lilu plugin.",
+      "why_zh": "Intel Xe-LP 核显驱动补丁插件。"
+    },
+    {
+      "bundle": "WhateverGreen.kext",
+      "enabled": false,
+      "why_en": "WhateverGreen and WhateverXe must NEVER be enabled together.",
+      "why_zh": "WhateverGreen 与 WhateverXe 严禁同时启用。"
+    },
+    {
+      "bundle": "AGPMInjector.kext",
+      "enabled": false,
+      "why_en": "Targets MacPro7,1/iMacPro1,1 dGPU (GFX0) only; disabled in the iGPU Xe variant.",
+      "why_zh": "仅针对 MacPro7,1/iMacPro1,1 独显（GFX0），核显 Xe 变体中关闭。"
+    },
+    {
+      "bundle": "RestrictEvents.kext",
+      "enabled": true
+    },
+    {
+      "bundle": "AppleALC.kext",
+      "enabled": true
+    },
+    {
+      "bundle": "MCEReporterDisabler.kext",
+      "enabled": true
+    },
+    {
+      "bundle": "USBPorts.kext",
+      "enabled": true,
+      "max": "24.99.99"
+    },
+    {
+      "bundle": "USBPorts-Tahoe.kext",
+      "enabled": true,
+      "min": "25.0.0"
+    },
+    {
+      "bundle": "VirtualSMC.kext",
+      "enabled": false,
+      "why_en": "This image uses DummyPowerManagement instead of VirtualSMC.",
+      "why_zh": "本镜像用 DummyPowerManagement，不启用 VirtualSMC。"
+    },
+    {
+      "bundle": "CryptexFixup.kext",
+      "enabled": true,
+      "min": "22.1.0"
+    },
+    {
+      "bundle": "BrcmFirmwareData.kext",
+      "enabled": true
+    },
+    {
+      "bundle": "BrcmNonPatchRAM2.kext",
+      "enabled": true,
+      "min": "15.0.0",
+      "max": "18.99.99"
+    },
+    {
+      "bundle": "BrcmPatchRAM2.kext",
+      "enabled": true,
+      "min": "15.0.0",
+      "max": "18.99.99"
+    },
+    {
+      "bundle": "BrcmPatchRAM3.kext",
+      "enabled": true,
+      "min": "19.0.0"
+    },
+    {
+      "bundle": "BrcmBluetoothInjector.kext",
+      "enabled": true,
+      "min": "19.0.0",
+      "max": "20.99.99"
+    },
+    {
+      "bundle": "BlueToolFixup.kext",
+      "enabled": true,
+      "min": "21.0.0"
+    }
+  ],
+  "kext_order": [
+    [
+      "Lilu.kext",
+      "AMFIAnchor.kext",
+      "AMFIAnchorInjector.kext",
+      "WhateverXe.kext"
+    ]
+  ],
+  "forbid_efi_paths": [
+    "OC/Kexts/WhateverGreen.kext"
+  ],
+  "drivers": [
+    "OpenRuntime.efi",
+    "OpenHfsPlus.efi",
+    "OpenCanopy.efi",
+    "OpenPartitionDxe.efi"
+  ],
+  "acpi": [
+    "SSDT-EC.aml",
+    "SSDT-PLUG.aml",
+    "SSDT-DTGP.aml",
+    "SSDT-EHCI.aml"
+  ]
+}

@@ -56,6 +56,13 @@ KVM_WORDS = (
     "atapi",
     "nvme",
     "hideverbose",
+    "macpro",
+    "applehda",
+    "filevault",
+    "usb",
+    "darwin",
+    "apfs_aligned",
+    "restrictevents",
 )
 
 SKIP_CHILD_FILL = {
