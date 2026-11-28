@@ -48,13 +48,23 @@ OPENCORE_MODE=RELEASE
 
 OPENCORE_UDK_BUILD_DIR=src/OpenCorePkg/UDK/Build/OpenCorePkg/$(OPENCORE_MODE)_XCODE5/X64
 
-.DUMMY : all very-clean clean dist
+.PHONY : help all package ci-dist dist review check legacy-all legacy-dist clean very-clean
 
-# Avoid submodules having their own directories as a dependency by moving that dependency to the top here:
-# (avoids rebuilding deps after they touch their directories during build)
-all : $(SUBMODULES) $(EFI_FILES)
+help :
+	@echo "Maintained targets (official acidanthera binaries + real UEFI El Torito ISO):"
+	@echo "  make review                         Compare pinned OpenCore against upstream latest"
+	@echo "  make check                          Verify EFI/OC/config.plist against scripts/kvm-compat.json"
+	@echo "  make dist RELEASE_VERSION=v23       Package release via scripts/package-release.sh (alias: package, ci-dist)"
+	@echo ""
+	@echo "Legacy macOS source-build targets (src/* submodules are frozen at v21 / OpenCore 0.9.9):"
+	@echo "  make legacy-all                     Build EFI from frozen src/* submodules with Xcode"
+	@echo "  make legacy-dist                    Build legacy GPT .dmg + .zip after running make check"
 
-dist : $(SUBMODULES) OpenCore-$(RELEASE_VERSION).dmg.gz OpenCoreEFIFolder-$(RELEASE_VERSION).zip OpenCore-$(RELEASE_VERSION).iso.gz
+all : ci-dist
+
+package : ci-dist
+
+dist : ci-dist
 
 # Assemble a release from official acidanthera binaries (used by GitHub Actions).
 ci-dist :
@@ -68,7 +78,15 @@ review :
 check :
 	python3 scripts/check-kvm-compat.py EFI/OC/config.plist
 
-# Create OpenCore disk image:
+# Legacy macOS-only source build from upstream v21 submodules (OpenCore 0.9.9).
+# Produces a GPT disk image (.dmg), not a CD-ROM ISO. Prefer `make dist` / `make ci-dist`.
+legacy-all : $(SUBMODULES) $(EFI_FILES)
+
+legacy-dist : check $(SUBMODULES) OpenCore-$(RELEASE_VERSION).dmg.gz OpenCoreEFIFolder-$(RELEASE_VERSION).zip
+	@echo "NOTE: legacy-dist built from frozen src/* submodules (OpenCore 0.9.9) as a GPT .dmg, not a CD-ROM ISO."
+	@echo "      For OpenCore 1.0.8 + real UEFI El Torito ISO, run: make dist RELEASE_VERSION=$(RELEASE_VERSION)"
+
+# Create legacy OpenCore GPT disk image (macOS only):
 
 OpenCore-$(RELEASE_VERSION).dmg : Makefile $(EFI_FILES)
 	rm -f $@
@@ -79,10 +97,6 @@ OpenCore-$(RELEASE_VERSION).dmg : Makefile $(EFI_FILES)
 	find EFI -type f -name ".DS_Store" -delete
 	cp -a EFI OpenCore-Image/
 	hdiutil detach -force OpenCore-Image
-
-# Not actually an ISO, but useful for making it usable in Proxmox's ISO picker
-OpenCore-$(RELEASE_VERSION).iso : OpenCore-$(RELEASE_VERSION).dmg
-	cp $< $@
 
 OpenCoreEFIFolder-$(RELEASE_VERSION).zip : Makefile $(EFI_FILES)
 	rm -f $@

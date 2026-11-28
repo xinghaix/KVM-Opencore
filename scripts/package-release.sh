@@ -10,13 +10,17 @@ VERSIONS_FILE="${ROOT}/scripts/component-versions.env"
 [[ -f "${VERSIONS_FILE}" ]] && source "${VERSIONS_FILE}"
 
 RELEASE_VERSION="${RELEASE_VERSION:-}"
-OPENCORE_VERSION="${OPENCORE_VERSION:-1.0.7}"
+OPENCORE_VERSION="${OPENCORE_VERSION:-1.0.8}"
 LILU_VERSION="${LILU_VERSION:-latest}"
 WHATEVERGREEN_VERSION="${WHATEVERGREEN_VERSION:-latest}"
 VIRTUALSMC_VERSION="${VIRTUALSMC_VERSION:-latest}"
 APPLEALC_VERSION="${APPLEALC_VERSION:-latest}"
 BRCMPATCHRAM_VERSION="${BRCMPATCHRAM_VERSION:-latest}"
 CRYPTEXFIXUP_VERSION="${CRYPTEXFIXUP_VERSION:-latest}"
+OCBINARYDATA_COMMIT="${OCBINARYDATA_COMMIT:-640e7e9240938f2529e725351e1e1150dc3569db}"
+# AudioDxe.efi is not bundled and AudioSupport is false; omitting the ~7 MiB
+# Resources/Audio files keeps the El Torito FAT16 ESP comfortably under 32 MiB.
+INCLUDE_AUDIO_RESOURCES="${INCLUDE_AUDIO_RESOURCES:-false}"
 WORK_DIR="${WORK_DIR:-${ROOT}/build}"
 OUT_DIR="${OUT_DIR:-${ROOT}/dist}"
 # Keep the El Torito EFI image below 32 MiB. Some OVMF versions treat a
@@ -30,7 +34,7 @@ usage() {
   cat <<'EOF'
 Usage: package-release.sh [options]
 
-  --version NAME          Release name used in filenames (e.g. v22)
+  --version NAME          Release name used in filenames (e.g. v23)
   --opencore TAG          OpenCorePkg release tag or "latest"
   --use-latest            Resolve every component to its latest GitHub release
                           (still requires the KVM contract check to pass)
@@ -229,15 +233,29 @@ for kext in BrcmNonPatchRAM2.kext BrcmPatchRAM2.kext BrcmPatchRAM3.kext BrcmBlue
   copy_kext "${KEXTS_TMP}/BrcmPatchRAM/${kext}" "${kext}"
 done
 
-if [[ ! -d "${WORK_DIR}/OcBinaryData/.git" ]]; then
-  rm -rf "${WORK_DIR}/OcBinaryData"
-  git clone --depth 1 https://github.com/acidanthera/OcBinaryData.git "${WORK_DIR}/OcBinaryData"
-else
-  git -C "${WORK_DIR}/OcBinaryData" fetch --depth 1 origin master
-  git -C "${WORK_DIR}/OcBinaryData" reset --hard origin/master
+OCBD_DIR="${WORK_DIR}/OcBinaryData"
+if [[ ! -d "${OCBD_DIR}/.git" ]]; then
+  rm -rf "${OCBD_DIR}"
+  git init -q "${OCBD_DIR}"
+  git -C "${OCBD_DIR}" remote add origin https://github.com/acidanthera/OcBinaryData.git
 fi
+if [[ "${USE_LATEST}" == "true" || "${OCBINARYDATA_COMMIT}" == "latest" ]]; then
+  git -C "${OCBD_DIR}" fetch --depth 1 origin master
+else
+  git -C "${OCBD_DIR}" fetch --depth 1 origin "${OCBINARYDATA_COMMIT}"
+fi
+git -C "${OCBD_DIR}" checkout --force -q FETCH_HEAD
+OCBINARYDATA_RESOLVED="$(git -C "${OCBD_DIR}" rev-parse --short=12 HEAD)"
+echo "OcBinaryData  ${OCBINARYDATA_RESOLVED}"
+
 rm -rf "${EFI}/OC/Resources"
-cp -a "${WORK_DIR}/OcBinaryData/Resources" "${EFI}/OC/Resources"
+mkdir -p "${EFI}/OC/Resources/Audio"
+for subdir in Font Image Label; do
+  cp -a "${OCBD_DIR}/Resources/${subdir}" "${EFI}/OC/Resources/${subdir}"
+done
+if [[ "${INCLUDE_AUDIO_RESOURCES}" == "true" ]]; then
+  cp -a "${OCBD_DIR}/Resources/Audio/." "${EFI}/OC/Resources/Audio/"
+fi
 find "${EFI}/OC/Resources" -name '.DS_Store' -delete
 
 python3 "${ROOT}/scripts/ensure_oc_config.py" \
@@ -361,7 +379,7 @@ create_uefi_iso() {
     exit 1
   fi
 
-  echo "building UEFI El Torito ISO (${mb} MiB FAT16 ESP)"
+  echo "building UEFI El Torito ISO (${mb} MiB FAT16 ESP; EFI ${efi_kb} KiB, limit ${ELTORITO_MAX_MB} MiB)"
   create_fat_esp "${fat}" "${mb}"
   rm -rf "${root}"
   mkdir -p "${root}/EFI/BOOT"
@@ -432,6 +450,7 @@ gzip -f --keep "${ISO}"
   echo "| AppleALC | ${APPLEALC_VERSION} |"
   echo "| BrcmPatchRAM | ${BRCMPATCHRAM_VERSION} |"
   echo "| CryptexFixup | ${CRYPTEXFIXUP_VERSION} |"
+  echo "| OcBinaryData | \`${OCBINARYDATA_RESOLVED}\` |"
   echo
   echo "## Assets"
   echo
@@ -442,6 +461,11 @@ gzip -f --keep "${ISO}"
   echo "- \`upgrade-review.md\` — changelog between the previously pinned OpenCore and this build. Read it before replacing a working VM disk."
   echo
   echo "This image keeps the QEMU/KVM contract in \`scripts/kvm-compat.json\`. Do not copy Sample.plist over \`EFI/OC/config.plist\`."
+  echo
+  echo "Notes:"
+  echo "- Regenerate \`PlatformInfo -> Generic\` (\`MLB\`, \`SystemSerialNumber\`, \`SystemUUID\`, \`ROM\`) in a private copy before signing into Apple ID / iCloud / iMessage."
+  echo "- Default SMBIOS \`iMacPro1,1\` supports through macOS 15 Sequoia; macOS 26 Tahoe requires a newer SMBIOS (such as \`MacPro7,1\` or \`iMac20,1\`)."
+  echo "- If switching from another OpenCore ISO, Reset NVRAM (or clear \`efidisk0\`) so stale \`Boot####\` entries do not hide volumes."
   echo
   echo "Rebuild locally with \`./scripts/package-release.sh --version ${RELEASE_VERSION} --opencore ${OPENCORE_VERSION}\`."
 } > "${NOTES}"
