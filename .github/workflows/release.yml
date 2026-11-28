@@ -4,13 +4,13 @@ on:
   workflow_dispatch:
     inputs:
       release_version:
-        description: "Release tag (e.g. v22). Empty uses oc-<OpenCore version>."
+        description: "Release tag (e.g. v23). Empty uses oc-<OpenCore version>."
         required: false
-        default: "v22"
+        default: "v23"
       opencore_version:
         description: "OpenCorePkg release tag, or latest"
         required: true
-        default: "1.0.7"
+        default: "1.0.8"
       use_latest:
         description: "Ignore kext pins and use each project's latest GitHub release"
         type: boolean
@@ -56,7 +56,7 @@ jobs:
         id: vars
         env:
           INPUT_RELEASE_VERSION: ${{ github.event.inputs.release_version || '' }}
-          INPUT_OPENCORE_VERSION: ${{ github.event.inputs.opencore_version || '1.0.7' }}
+          INPUT_OPENCORE_VERSION: ${{ github.event.inputs.opencore_version || '1.0.8' }}
           INPUT_USE_LATEST: ${{ github.event.inputs.use_latest || 'false' }}
         run: |
           set -euo pipefail

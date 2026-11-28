@@ -302,8 +302,8 @@
         "why_zh": "决定扫描哪些磁盘。不要照抄 Sample，否则 VirtIO/USB/ATAPI 安装盘可能消失。mkmaciso 的 UDF+HFS 混合盘保持 0。"
       },
       "Misc/BlessOverride": {
-        "why_en": "OpenCore 1.0.7 extra bless paths (same scanner as System/Library/CoreServices/boot.efi). Keep .IABootFiles/boot.efi and Install macOS *.app SharedSupport BaseSystem.dmg. First existing path on a volume wins.",
-        "why_zh": "OpenCore 1.0.7 的额外 bless 路径（和 System/Library/CoreServices/boot.efi 同一套扫描）。保留 .IABootFiles/boot.efi 和 Install macOS *.app 里的 BaseSystem.dmg。每个卷上先命中的那条生效。"
+        "why_en": "OpenCore extra bless paths (same scanner as System/Library/CoreServices/boot.efi). Keep .IABootFiles/boot.efi and Install macOS *.app SharedSupport BaseSystem.dmg. First existing path on a volume wins.",
+        "why_zh": "OpenCore 的额外 bless 路径（和 System/Library/CoreServices/boot.efi 同一套扫描）。保留 .IABootFiles/boot.efi 和 Install macOS *.app 里的 BaseSystem.dmg。每个卷上先命中的那条生效。"
       },
       "UEFI/Output/Resolution": {
         "why_en": "Guest display preference, not a boot-critical quirk.",
