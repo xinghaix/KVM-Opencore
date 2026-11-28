@@ -12,6 +12,7 @@ import json
 import os
 import re
 import sys
+import urllib.error
 import urllib.request
 import plistlib
 from pathlib import Path
@@ -51,6 +52,10 @@ KVM_WORDS = (
     "ocvalidate",
     "sample.plist",
     "configuration.pdf",
+    "optical",
+    "atapi",
+    "nvme",
+    "hideverbose",
 )
 
 SKIP_CHILD_FILL = {
@@ -119,6 +124,24 @@ def fetch_bytes(url: str) -> bytes:
         return resp.read()
 
 
+def fetch_changelog(target: str) -> str:
+    urls = (
+        f"https://raw.githubusercontent.com/acidanthera/OpenCorePkg/{target}/Changelog.md",
+        f"https://raw.githubusercontent.com/acidanthera/OpenCorePkg/{target}/Docs/Changelog.md",
+    )
+    last_err: Exception | None = None
+    for url in urls:
+        try:
+            return fetch_text(url)
+        except urllib.error.HTTPError as exc:
+            if exc.code == 404:
+                last_err = exc
+                continue
+            raise
+    assert last_err is not None
+    raise last_err
+
+
 def split_changelog(text: str) -> list[tuple[str, str]]:
     sections: list[tuple[str, str]] = []
     current: str | None = None
@@ -165,6 +188,32 @@ def highlight(body: str) -> tuple[list[str], list[str]]:
     return kvm_lines, other
 
 
+def array_schema_defaults(items: list[Any]) -> dict[str, Any]:
+    dicts = [item for item in items if isinstance(item, dict)]
+    if not dicts:
+        return {}
+    values_by_key: dict[str, list[Any]] = {}
+    for item in dicts:
+        for key, value in item.items():
+            if isinstance(key, str) and key.startswith("#"):
+                continue
+            values_by_key.setdefault(str(key), []).append(value)
+    defaults: dict[str, Any] = {}
+    for key, values in values_by_key.items():
+        if all(isinstance(v, bool) for v in values):
+            defaults[key] = False if False in values else True
+            continue
+        best = values[0]
+        best_count = -1
+        for val in values:
+            count = values.count(val)
+            if count > best_count:
+                best = val
+                best_count = count
+        defaults[key] = best
+    return defaults
+
+
 def schema_keys(obj: Any, path: tuple[str, ...] = ()) -> set[str]:
     keys: set[str] = set()
     if isinstance(obj, dict):
@@ -178,6 +227,12 @@ def schema_keys(obj: Any, path: tuple[str, ...] = ()) -> set[str]:
         if not obj:
             keys.add("/".join(path))
         return keys
+    if isinstance(obj, list):
+        defaults = array_schema_defaults(obj)
+        if defaults:
+            for key, value in defaults.items():
+                keys |= schema_keys(value, path + ("*", key))
+            return keys
     if path:
         keys.add("/".join(path))
     return keys
@@ -244,6 +299,23 @@ def walk_delta(ours: Any, sample: Any, path: tuple[str, ...] = ()) -> list[tuple
                 rows.append(("GONE", child, ours[key], None))
             else:
                 rows.extend(walk_delta(ours[key], sample[key], child))
+        return rows
+    if isinstance(ours, list) and isinstance(sample, list):
+        sample_defaults = array_schema_defaults(sample)
+        ours_dicts = [item for item in ours if isinstance(item, dict)]
+        if sample_defaults and ours_dicts:
+            for key in sorted(sample_defaults):
+                if any(key not in item for item in ours_dicts):
+                    rows.append(("NEW", path + ("*", key), None, sample_defaults[key]))
+            ours_keys = {
+                str(key)
+                for item in ours_dicts
+                for key in item
+                if not (isinstance(key, str) and key.startswith("#"))
+            }
+            for key in sorted(ours_keys - set(sample_defaults)):
+                sample_val = next(item[key] for item in ours_dicts if key in item)
+                rows.append(("GONE", path + ("*", key), sample_val, None))
         return rows
     if isinstance(ours, list) or isinstance(sample, list):
         return rows
@@ -472,9 +544,7 @@ def main() -> int:
     if args.changelog:
         changelog = args.changelog.read_text(encoding="utf-8", errors="replace")
     else:
-        changelog = fetch_text(
-            f"https://raw.githubusercontent.com/acidanthera/OpenCorePkg/{target}/Docs/Changelog.md"
-        )
+        changelog = fetch_changelog(target)
     sections = relevant_sections(split_changelog(changelog), pinned, target)
 
     added: list[str] = []

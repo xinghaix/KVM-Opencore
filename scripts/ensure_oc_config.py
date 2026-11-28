@@ -8,6 +8,7 @@ Only fills missing schema keys. Never copies Sample hardware entries
 from __future__ import annotations
 
 import argparse
+import copy
 import plistlib
 import sys
 from pathlib import Path
@@ -45,8 +46,48 @@ def skip_children(path: tuple[str, ...]) -> bool:
     return path in SKIP_CHILD_FILL or (len(path) >= 2 and path[:2] in SKIP_CHILD_FILL)
 
 
+def array_schema_defaults(items: list[Any]) -> dict[str, Any]:
+    dicts = [item for item in items if isinstance(item, dict)]
+    if not dicts:
+        return {}
+    values_by_key: dict[str, list[Any]] = {}
+    for item in dicts:
+        for key, value in item.items():
+            if isinstance(key, str) and key.startswith("#"):
+                continue
+            values_by_key.setdefault(str(key), []).append(value)
+    defaults: dict[str, Any] = {}
+    for key, values in values_by_key.items():
+        if all(isinstance(v, bool) for v in values):
+            defaults[key] = False if False in values else True
+            continue
+        best = values[0]
+        best_count = -1
+        for val in values:
+            count = values.count(val)
+            if count > best_count:
+                best = val
+                best_count = count
+        defaults[key] = best
+    return defaults
+
+
 def fill_missing(dst: Any, src: Any, path: tuple[str, ...] = ()) -> list[str]:
     added: list[str] = []
+    if isinstance(dst, list) and isinstance(src, list):
+        if skip_children(path):
+            return added
+        defaults = array_schema_defaults(src)
+        if not defaults:
+            return added
+        for idx, item in enumerate(dst):
+            if not isinstance(item, dict):
+                continue
+            for key, value in defaults.items():
+                if key not in item:
+                    item[key] = copy.deepcopy(value)
+                    added.append("/".join(path + (f"[{idx}]", key)))
+        return added
     if not isinstance(dst, dict) or not isinstance(src, dict):
         return added
     if skip_children(path):
@@ -56,7 +97,7 @@ def fill_missing(dst: Any, src: Any, path: tuple[str, ...] = ()) -> list[str]:
             continue
         child = path + (str(key),)
         if key not in dst:
-            dst[key] = value
+            dst[key] = copy.deepcopy(value)
             added.append("/".join(child))
             continue
         added.extend(fill_missing(dst[key], value, child))
