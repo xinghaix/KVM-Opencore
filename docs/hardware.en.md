@@ -2,7 +2,7 @@
 
 **Language:** [中文](hardware.md) · English
 
-[Back to README](../README.en.md)
+[Back to README](../README.en.md) · [Experimental Intel Xe-LP iGPU Variant](whateverxe.en.md)
 
 These settings live in **Proxmox / QEMU / libvirt**, not in the OpenCore ISO. OpenCore 1.0.8 does not replace them. The default `EFI/OC/config.plist` stays conservative (Skylake-SP/W Xeon `Cpuid1Data` `0x00050654`, `MacPro7,1` SMBIOS + `RestrictEvents.kext`, `boot-args=keepsyms=1`) so guests from Catalina 10.15.1 through macOS 26 Tahoe — including VMs without a dGPU or on older hosts — still boot.
 
@@ -47,6 +47,10 @@ Also required on the **host / QEMU** side (not OpenCore quirks):
 - Resizable BAR is a **firmware + QEMU** feature. It is not an OpenCore 1.0.8 performance switch.
 
 There is no credible OpenCore 1.0.8 key that “makes a 6600 XT smoother and faster in benchmarks.” Display coming up at all is `agdpmod=pikera` + WEG. Extra frames usually come from: P-core-only `host-passthrough`, no extra virtual GPU, both GPU functions passed through, and a correct SMBIOS. Boot-args such as `unfairgva` / `shikigva` are for DRM / Apple TV, not 3D scores. Unofficial kexts (NootRX and similar) are out of scope here.
+
+## Intel Xe-LP iGPU passthrough (experimental variant)
+
+If you want to pass through a 12th/13th/14th-gen desktop Intel Xe-LP iGPU (such as i5-13400 UHD 730 / 770) via full VFIO PF passthrough on Proxmox / QEMU, do not modify the shared standard `EFI/OC/config.plist` (which keeps `WhateverGreen.kext` and `MacPro7,1` for virtual GPUs and AMD dGPUs). This repository provides a separate experimental build variant (`--variant xe` / `make dist-xe`) powered by [b00t0x/WhateverXe](https://github.com/b00t0x/WhateverXe) and [b00t0x/AMFIAnchor](https://github.com/b00t0x/AMFIAnchor); see [docs/whateverxe.en.md](whateverxe.en.md) for hardware boundaries, host BIOS/VFIO/QEMU setup, SMBIOS choice (`MacBookPro16,2` / `Macmini8,1`), and troubleshooting.
 
 ## Newer Intel CPUs
 
@@ -94,7 +98,7 @@ Prefer a **named Intel model** (**`Skylake-Client`** / **`Skylake-Client-v4`**, 
 - **Network (`virtio-net-pci` / `vmxnet3` instead of `e1000-82545em`)**: `e1000-82545em` is obsolete and dropped on newer macOS (including Tahoe 26). Switch to **`virtio-net-pci`** (libvirt `<model type='virtio'/>`, native in macOS 11–26) or **`vmxnet3`** (libvirt `<model type='vmxnet3'/>`, native in macOS 10.11–26), kept on PCI `bus='0x00'` at a numeric slot (`0x0y`).
 - **Pointer & input (`virtio-tablet` vs `usb-tablet`)**: QEMU `usb-tablet` can cause random cursor freezes on macOS 26 Tahoe. Switch to **`virtio-tablet`** (`virtio-tablet-pci` / libvirt `<input type='tablet' bus='virtio'/>`) or use USB controller/device passthrough. If you rely on the PS/2 mouse/keyboard entries in `libvirt.xml`, enable `VoodooPS2Controller.kext` (disabled by default in `config.plist`).
 - **CPU model (`Skylake-Client` AVX2 and 26.4+ Penryn `-nomt_core` caveat)**: For Ventura–Tahoe 26, prefer an AVX2 named model such as **`Skylake-Client`** or **`Skylake-Client-v4`** with `vendor=GenuineIntel,+invtsc,kvm=on,vmware-cpuid-freq=on`. Non-AVX2 `Penryn` configs continue to rely on `CryptexFixup`; note that on **macOS 26.4+**, physical/non-AVX2 Penryn CPUs can hit monotonic PMU panics and require adding **`-nomt_core`** to `boot-args` (per OCLP).
-- **Bluetooth (`BlueToolFixup` NVRAM vars)**: `BlueToolFixup` 2.7.2 supports Tahoe, but starting with 2.7.0 requires `bluetoothExternalDongleFailed` (`<00>`) and `bluetoothInternalControllerInfo` (`<0000000000000000000000000000>`) under `NVRAM → Add → 7C436110-AB2A-4BBB-A880-FE41995C9F82` (or `-btlfxnvramcheck` in `boot-args`), plus `-btlfxboardid` if board-id patching is needed.
+- **Bluetooth (`BlueToolFixup` NVRAM vars)**: `BlueToolFixup` 2.7.2 supports Tahoe; on **macOS 15 Sequoia and macOS 26 Tahoe**, `bluetoothExternalDongleFailed` (`<00>`) and `bluetoothInternalControllerInfo` (`<0000000000000000000000000000>`) under `NVRAM → Add → 7C436110-AB2A-4BBB-A880-FE41995C9F82` are **required** (`-btlfxnvramcheck` applies only to macOS 14 Sonoma and earlier and has no effect on Sequoia/Tahoe per upstream [acidanthera/BrcmPatchRAM](https://github.com/acidanthera/BrcmPatchRAM); add `-btlfxboardid` if board-id patching is needed).
 - **USB port map (`USBPorts-Tahoe.kext`)**: Tahoe replaced legacy `AppleUSBMergeNub` (`UsbConnector`/`port`) with `AppleUSBHostMergeProperties` (`usb-port-type`/`usb-port-number`). This image handles both automatically by splitting `USBPorts.kext` (`<=24.99.99`) and `USBPorts-Tahoe.kext` (`>=25.0.0`).
 
 ## What we borrowed

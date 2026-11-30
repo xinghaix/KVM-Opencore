@@ -215,15 +215,17 @@
   </devices>
   <qemu:commandline>
     <qemu:arg value='-cpu'/>
-    <!-- Conservative Penryn fallback (older/non-AVX2 configs; relies on CryptexFixup on Ventura through Tahoe 26).
+    <!-- Conservative Penryn fallback with AVX2 feature flags (true non-AVX2 hosts MUST drop
+         +fma,+avx,+avx2,+bmi1,+bmi2 and rely on CryptexFixup on Ventura through Tahoe 26, plus
+         -nomt_core on macOS 26.4+ if hitting monotonic PMU panics).
          RECOMMENDED for macOS 13 Ventura through macOS 26 Tahoe (including AMD hosts and 12th-gen+ hybrid Intel):
          switch to Skylake-Client or Skylake-Client-v4 (with AVX2) below. See docs/hardware.md. -->
-    <qemu:arg value='Penryn,vendor=GenuineIntel,+hypervisor,+invtsc,kvm=on,+fma,+avx,+avx2,+aes,+ssse3,+sse4_2,+popcnt,+bmi1,+bmi2'/>
+    <qemu:arg value='Penryn,vendor=GenuineIntel,+hypervisor,+invtsc,kvm=on,vmware-cpuid-freq=on,+fma,+avx,+avx2,+aes,+ssse3,+sse4.2,+popcnt,+bmi1,+bmi2'/>
     <!-- Recommended AVX2 named model for Ventura through Tahoe 26 (LongQT-sea default is Skylake-Client-v4; works on AMD and hybrid Intel hosts): -->
-    <!-- <qemu:arg value='Skylake-Client,vendor=GenuineIntel,+hypervisor,+invtsc,kvm=on,vmware-cpuid-freq=on,+fma,+avx,+avx2,+aes,+ssse3,+sse4_2,+popcnt,+bmi1,+bmi2'/> -->
+    <!-- <qemu:arg value='Skylake-Client,vendor=GenuineIntel,+hypervisor,+invtsc,kvm=on,vmware-cpuid-freq=on,+fma,+avx,+avx2,+aes,+ssse3,+sse4.2,+popcnt,+bmi1,+bmi2'/> -->
     <!-- <qemu:arg value='Skylake-Client-v4,vendor=GenuineIntel,+invtsc,kvm=on,vmware-cpuid-freq=on'/> -->
     <!-- host-passthrough (supported non-hybrid Intel hosts): also clear Kernel/Emulate Cpuid1Data+Mask in a private config.plist -->
-    <!-- <qemu:arg value='host,vendor=GenuineIntel,+hypervisor,+invtsc,kvm=on,+fma,+avx,+avx2,+aes,+ssse3,+sse4_2,+popcnt,+bmi1,+bmi2'/> -->
+    <!-- <qemu:arg value='host,vendor=GenuineIntel,+hypervisor,+invtsc,kvm=on,vmware-cpuid-freq=on,+fma,+avx,+avx2,+aes,+ssse3,+sse4.2,+popcnt,+bmi1,+bmi2'/> -->
     <!-- USB 3 passthrough: add -global nec-usb-xhci.msi=off and Proxmox ostype=other -->
   </qemu:commandline>
 </domain>

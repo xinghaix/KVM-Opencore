@@ -2,7 +2,7 @@
 
 **语言：** 中文 · [English](hardware.en.md)
 
-[返回 README](../README.md)
+[返回 README](../README.md) · [Intel Xe-LP 核显直通实验变体](whateverxe.md)
 
 这些项在 **Proxmox / QEMU / libvirt** 里改，不在 OpenCore ISO 里。OpenCore 1.0.8 不会自动替你改好。仓库默认的 `EFI/OC/config.plist` 仍然偏保守（Skylake-SP/W Xeon `Cpuid1Data` `0x00050654`、`MacPro7,1` SMBIOS + `RestrictEvents.kext`、`boot-args=keepsyms=1`），兼顾从 Catalina 10.15.1 到 macOS 26 Tahoe 以及无独显/老宿主机的引导。
 
@@ -37,7 +37,7 @@ USB 3 直通时，同一批教程和 [kholia/OSX-KVM](https://github.com/kholia/
 agdpmod=pikera
 ```
 
-只给 Navi 10/20/23 加这一项。它可能搞坏 Polaris（RX 580/590）。本镜像**默认不加** `agdpmod=pikera`，因为还要照顾没有 Navi 的虚拟机。
+**仅**为 Navi 10/20/23 显卡在 `NVRAM → Add → 7C436110-AB2A-4BBB-A880-FE41995C9F82 → boot-args` 中加入这一项。它可能搞坏 Polaris（RX 580/590）。本镜像**默认不加** `agdpmod=pikera`，因为还要照顾没有 Navi 的虚拟机。
 
 另外要在 **宿主机 / QEMU** 上做（不是 OpenCore 里某个 1.0.8 新开关）：
 
@@ -47,6 +47,10 @@ agdpmod=pikera
 - Resizable BAR 是**主板固件 + QEMU** 的能力，不是 OpenCore 1.0.8 的跑分开关。
 
 没有可信资料表明 OpenCore 1.0.8 里有某个参数能让 6600 XT“画面更流畅、跑分更强”。能出画面，靠的是 `agdpmod=pikera` + WEG。帧数和分数通常来自：只直通 P 核的 `host-passthrough`、去掉多余虚拟显卡、GPU 两个功能都直通、机型选对。`unfairgva` / `shikigva` 是给 DRM / Apple TV 用的，不是 3D 跑分项。NootRX 这类非官方 kext 不在本仓库范围。
+
+## Intel Xe-LP 核显直通（实验变体）
+
+如果你打算在 Proxmox / QEMU 上整卡 VFIO 直通 12/13/14 代桌面 Intel Xe-LP 核显（如 i5-13400 的 UHD 730 / 770），不要修改标准版 `EFI/OC/config.plist`（标准版保留 `WhateverGreen.kext` 与 `MacPro7,1` 给虚拟显卡与 AMD 独显）。本仓库提供了基于 [b00t0x/WhateverXe](https://github.com/b00t0x/WhateverXe) 与 [b00t0x/AMFIAnchor](https://github.com/b00t0x/AMFIAnchor) 的独立实验变体（`--variant xe` / `make dist-xe`），完整的硬件边界、BIOS/VFIO/QEMU 配置、SMBIOS 选择（`MacBookPro16,2` / `Macmini8,1`）与排错步骤见 [docs/whateverxe.md](whateverxe.md)。
 
 ## 较新的 Intel CPU
 
@@ -94,7 +98,7 @@ QEMU 自己的文档在不需要热迁移时，仍然建议 **`host` / host-pass
 - **虚拟网卡（替换 `e1000-82545em`）**：`e1000-82545em` 在较新 macOS（含 Tahoe 26）中已移除。请改用 **`virtio-net-pci`**（libvirt `<model type='virtio'/>`，原生支持 macOS 11–26）或 **`vmxnet3`**（libvirt `<model type='vmxnet3'/>`，原生支持 macOS 10.11–26），并保持放在 PCI `bus='0x00'` 的数字 slot（`0x0y`）。
 - **指针与输入设备（`virtio-tablet` 替代 `usb-tablet`）**：QEMU `usb-tablet` 在 macOS 26 Tahoe 上可能触发随机光标冻结，建议改用 **`virtio-tablet`**（`virtio-tablet-pci` / libvirt `<input type='tablet' bus='virtio'/>`）或直接直通 USB 控制器/设备。若依赖 `libvirt.xml` 中的 PS/2 键鼠，需先在 `config.plist` 中启用默认关闭的 `VoodooPS2Controller.kext`。
 - **CPU 型号（推荐 `Skylake-Client` AVX2 与 26.4+ Penryn 提示）**：在 Ventura–Tahoe 26 上推荐使用带 AVX2 的 **`Skylake-Client`** 或 **`Skylake-Client-v4`**（配合 `vendor=GenuineIntel,+invtsc,kvm=on,vmware-cpuid-freq=on`）。仍使用非 AVX2 `Penryn` 的配置依赖 `CryptexFixup`；需注意在 **macOS 26.4+** 上，真实/非 AVX2 Penryn CPU 可能触发 monotonic PMU panic，此时可参考 OCLP 在 `boot-args` 中加入 **`-nomt_core`**。
-- **蓝牙（`BlueToolFixup` NVRAM 变量）**：`BlueToolFixup` 2.7.2 支持 Tahoe，但自 2.7.0 起需要在 `NVRAM → Add → 7C436110-AB2A-4BBB-A880-FE41995C9F82` 中提供 `bluetoothExternalDongleFailed`（`<00>`）和 `bluetoothInternalControllerInfo`（`<0000000000000000000000000000>`）（或在 `boot-args` 加 `-btlfxnvramcheck`；若需 board-id 补丁再加 `-btlfxboardid`）。
+- **蓝牙（`BlueToolFixup` NVRAM 变量）**：`BlueToolFixup` 2.7.2 支持 Tahoe；在 **macOS 15 Sequoia 与 macOS 26 Tahoe** 上，**必须**在 `NVRAM → Add → 7C436110-AB2A-4BBB-A880-FE41995C9F82` 中提供 `bluetoothExternalDongleFailed`（`<00>`）和 `bluetoothInternalControllerInfo`（`<0000000000000000000000000000>`）（`-btlfxnvramcheck` 仅适用于 macOS 14 Sonoma 及更早系统，在 Sequoia/Tahoe 上不生效，见上游 [acidanthera/BrcmPatchRAM](https://github.com/acidanthera/BrcmPatchRAM)；若需 board-id 补丁另加 `-btlfxboardid`）。
 - **USB 端口映射（`USBPorts-Tahoe.kext`）**：Tahoe 将旧版 `AppleUSBMergeNub`（`UsbConnector`/`port`）替换为 `AppleUSBHostMergeProperties`（`usb-port-type`/`usb-port-number`），本镜像通过按内核版本拆分 `USBPorts.kext`（`<=24.99.99`）与 `USBPorts-Tahoe.kext`（`>=25.0.0`）自动兼容新旧系统。
 
 ## 文档借鉴来源

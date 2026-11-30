@@ -13,9 +13,9 @@
 | 层级 | 负责什么 | 明确**不**负责什么 |
 | --- | --- | --- |
 | **1. 标准版 ISO (`--variant standard`)** | 默认 `EFI/OC/config.plist` + `scripts/kvm-compat.json`，启用 `WhateverGreen.kext` + `MacPro7,1`，服务无直通虚拟显卡与 AMD 独显直通（RX 580 / RX 6600 XT 等） | 不包含 `WhateverXe`、`AMFIAnchor`，不受 `xe` 变体任何影响 |
-| **2. 实验变体 ISO (`--variant xe`)** | 打包时由 `scripts/apply_xe_overlay.py` 基于主配置动态生成 `OpenCore-<tag>-xe.iso`，经 `ocvalidate` 与 `scripts/kvm-compat-xe.json` 校验；启用 `AMFIAnchor` + `AMFIAnchorInjector` + `WhateverXe`，禁用并物理移除 `WhateverGreen.kext`、禁用 `AGPMInjector.kext`，设 `csr-active-config=0x803`、`-allow3d -disablegfxfirmware`、纯核显 SMBIOS（默认 `MacBookPro16,2`，可选 `--xe-smbios Macmini8,1`），并在临时打包目录中为 `USBPorts.kext` / `USBPorts-Tahoe.kext` 注入对应机型的 USB 端口映射 | **不修改**仓库中的主 `EFI/OC/config.plist` 和共享 kext；**严禁用于 AMD 独显直通**；**不打包**客机内 `.pkg` 图形驱动载荷；不写死单机 60 MB DVMT 补丁或私有序列号 |
-| **3. 宿主机 BIOS / PVE 9.2 / QEMU 层** | VT-d、96 MB DVMT、`i915` 黑名单与 `vfio-pci` 绑定、Gen12 GOP ROM、QEMU `q35` + `ovmf` + `vga: none`、将核显直接挂在根总线 `bus=pcie.0,addr=0x2`、传递 `x-igd-opregion=on`（及必要的 `x-igd-gms=3`）、i5-13400 CPU 模型/P 核亲和性 | OpenCore ISO 无法替代宿主机 BIOS、VFIO 绑定、OpRegion/VBT 或 GOP ROM |
-| **4. macOS 客户机内 & 私有配置** | 在受支持的 macOS 版本内安装配套 [WhateverXe-Graphics](https://github.com/b00t0x/WhateverXe-Graphics/releases) `.pkg`（写入 `/Library` 并重建 AuxKC）；登录 Apple 服务前重新生成私有 `MacBookPro16,2` / `Macmini8,1` SMBIOS；主板固定 60 MB DVMT 时在私有副本补 `-igfxdvmt` 与 `DeviceProperties` | 本仓库不托管或二次分发 `WhateverXe-Graphics` 签名载荷，也不自动生成私有序列号 |
+| **2. 实验变体 ISO (`--variant xe`)** | 打包时由 `scripts/apply_xe_overlay.py` 基于主配置动态生成 `OpenCore-<tag>-xe.iso`，经 `ocvalidate` 与 `scripts/kvm-compat-xe.json` 校验；启用 `AMFIAnchor` + `AMFIAnchorInjector` + `WhateverXe`，禁用并物理移除 `WhateverGreen.kext`、禁用 `AGPMInjector.kext`，设 `csr-active-config=0x803`（含 `NVRAM/Delete`）、`-allow3d -disablegfxfirmware`、纯核显 SMBIOS（默认 `MacBookPro16,2`，可选 `--xe-smbios Macmini8,1`），并在临时打包目录中为 `USBPorts.kext` / `USBPorts-Tahoe.kext` 注入对应机型的 USB 端口映射 | **不修改**仓库中的主 `EFI/OC/config.plist` 和共享 kext；**严禁用于 AMD 独显直通**；**不打包**客机内 `.pkg` 图形驱动载荷；不写死单机 60 MiB DVMT 补丁或私有序列号 |
+| **3. 宿主机 BIOS / PVE 9.2 / QEMU 层** | VT-d、96 MiB DVMT、`i915` 黑名单与 `vfio-pci` 绑定、Gen12 GOP ROM、QEMU `q35` + `ovmf` + `vga: none`、将核显直接挂在根总线 `bus=pcie.0,addr=0x2`、传递 `x-igd-opregion=on`（及必要的 `x-igd-gms=3`）、i5-13400 CPU 模型/P 核亲和性 | OpenCore ISO 无法替代宿主机 BIOS、VFIO 绑定、OpRegion/VBT 或 GOP ROM |
+| **4. macOS 客户机内 & 私有配置** | 在受支持的 macOS 版本内安装配套 [b00t0x/WhateverXe-Graphics](https://github.com/b00t0x/WhateverXe-Graphics/releases) `.pkg`（写入 `/Library` 并重建 AuxKC）；登录 Apple 服务前重新生成私有 `MacBookPro16,2` / `Macmini8,1` SMBIOS；主板固定 60 MiB DVMT 时在私有副本补 `-igfxdvmt` 与 `DeviceProperties` | 本仓库不托管或二次分发 `WhateverXe-Graphics` 签名载荷，也不自动生成私有序列号 |
 
 ### 标准版与 `xe` 实验变体对照
 
@@ -48,10 +48,10 @@
 
 ### 主板视频输出口（DDI / PHY）硬限制
 
-根据 `WhateverXe/kern_alderlake_s.hpp`（`v0.8.6`），ADL-S / RPL-S 后端目前**仅支持物理 DDI A / TC1 / TC2（对应 PHY A / B / C）**，**尚未支持 TC3 / TC4（PHY D / E）**。
+根据 `WhateverXe/kern_alderlake_s.hpp`（`0.8.6`），ADL-S / RPL-S 后端目前**仅支持物理 DDI A / TC1 / TC2（对应 PHY A / B / C）**，**尚未支持 TC3 / TC4（PHY D / E）**。
 
-- 社区已在部分 B660 / Z690 等主板上的 UHD 730（`0x4692`）跑通 Metal 2 + 1536 MB（HDMI 输出）。
-- 不少入门级 **H610 主板**把唯一的 HDMI 口布线在 TC3/TC4 上，会导致 `ADLSFirmwareRoutes` 排除全部端口（停在 7 MB 无加速或进桌面黑屏，见上游 Issues #98 / #174 / #207）。
+- 社区已在部分 B660 / Z690 等主板上的 UHD 730（`0x4692`）跑通 Metal 2 + 1536 MiB（HDMI 输出）。
+- 不少入门级 **H610 主板**把唯一的 HDMI 口布线在 TC3/TC4 上，会导致 `ADLSFirmwareRoutes` 排除全部端口（停在 7 MiB 无加速或进桌面黑屏，见上游 Issues #98 / #174 / #207）。
 - **直通前在 PVE 宿主机自查主板布线**（在宿主机还加载着 `i915` 时执行）：
 
   ```bash
@@ -123,7 +123,7 @@ GitHub Actions：进入 **Actions → Release → Run workflow**，勾选 **`inc
 1. **主板 BIOS 设置**：
    - 开启 **Intel VT-d**（IOMMU）和 **Above 4G Decoding**；
    - 关闭 **CSM**（纯 UEFI）；
-   - 将 **DVMT Pre-Allocated** 设为 **96MB**（若 BIOS 最高只能设 64MB 或锁定 60MB，见下文第 5 节的 `x-igd-gms=3` 与 `-igfxdvmt` 说明）。
+   - 将 **DVMT Pre-Allocated** 设为 **96 MiB**（若 BIOS 最高只能设 64 MiB 或锁定 60 MiB，见下文第 5 节的 `x-igd-gms=3` 与 `-igfxdvmt` 说明）。
 2. **确认本机核显 PCI 地址与 ID**：
 
    ```bash
@@ -212,7 +212,7 @@ cpu: host
 # 注意：
 # 1) 必须确保 0000:00:02.0 已通过 /etc/modprobe.d/vfio-igpu.conf 预绑定 vfio-pci，且配置里不要再写 hostpci0 指向 00:02.0。
 # 2) 使用方案 1 时把 -cpu host 换成 Skylake-Client-v4；xe 变体已保留 Cpuid1Data 伪装，因此 13 代 host 模式无需手动清空 Cpuid1Data。
-# 3) 若宿主机 BIOS 已把 DVMT 设为 96MB，可不加 x-igd-gms；若 BIOS 无法设 96MB，追加 ,x-igd-gms=3（3 x 32MiB = 96MiB）。
+# 3) 若宿主机 BIOS 已把 DVMT 设为 96 MiB，可不加 x-igd-gms；若 BIOS 无法设 96 MiB，追加 ,x-igd-gms=3（3 x 32 MiB = 96 MiB）。
 args: -device isa-applesmc,osk="ourhardworkbythesewordsguardedpleasedontsteal(c)AppleComputerInc" -smbios type=2 -cpu host,vendor=GenuineIntel,+invtsc,vmware-cpuid-freq=on,+ssse3,+sse4.2,+popcnt,+avx,+avx2,+aes,+xsave,+xsaveopt,check -device vfio-pci,host=0000:00:02.0,id=igpu,bus=pcie.0,addr=0x2,romfile=/usr/share/kvm/gen12_igd.rom,x-igd-opregion=on -global nec-usb-xhci.msi=off
 ```
 
@@ -220,8 +220,8 @@ args: -device isa-applesmc,osk="ourhardworkbythesewordsguardedpleasedontsteal(c)
 
 ### 阶段 4：安装 `WhateverXe-Graphics` 并用 SSH 验收
 
-1. 接好物理显示器到主板 HDMI/DP 口，启动虚拟机，确认能进入 macOS（此时安装 `.pkg` 前仍是 7 MB VESA 帧缓冲，属正常现象）；
-2. 在 macOS 客户机内下载与 `WHATEVERXE_VERSION` 配套的 **`WhateverXe-Graphics-0.4.5.pkg`**（[Releases](https://github.com/b00t0x/WhateverXe-Graphics/releases)），打开安装并等待完成（若安装器报错，**不要直接重启**，先查 `/var/log/install.log`）；
+1. 接好物理显示器到主板 HDMI/DP 口，启动虚拟机，确认能进入 macOS（此时安装 `.pkg` 前仍是 7 MiB VESA 帧缓冲，属正常现象）；
+2. 在 macOS 客户机内下载与 `WHATEVERXE_VERSION` 配套的 **`WhateverXe-Graphics-0.4.5.pkg`**（[b00t0x/WhateverXe-Graphics Releases](https://github.com/b00t0x/WhateverXe-Graphics/releases)），打开安装并等待完成（若安装器报错，**不要直接重启**，先查 `/var/log/install.log`）；
 3. 安装成功后重启，通过本机终端或 SSH 验收：
 
 ```bash
@@ -231,7 +231,7 @@ ioreg -r -c AMFIAnchor -l | grep -E 'InstallStatus|LoadedAnchors'
 # 2) 检查 WhateverXe 对直通核显的识别、OpRegion/VBT、GGC 和端口路由
 ioreg -r -n IGPU -l | grep -E 'WhateverXe|TGLASLS|TGLVBT|ADLS|model|device-id'
 
-# 3) 检查硬件加速与显存（预期显示 Metal 2 / 1536 MB）
+# 3) 检查硬件加速与显存（预期显示 Metal 2 / 1536 MiB）
 system_profiler SPDisplaysDataType
 ```
 
@@ -242,12 +242,12 @@ system_profiler SPDisplaysDataType
 | `ioreg -r -n IGPU -l` 为空，核显挂在 `GFX0` 或 `PEGP` 下 | 核显没有挂在根总线 `bus=pcie.0` 上（常见于误用 `hostpci0: ...,pcie=1`）。改用 `args: -device vfio-pci,...,bus=pcie.0,addr=0x2,...`。 |
 | 找得到 `IGPU`，但没有 `TGLASLS` / `TGLVBT`，或 `WhateverXeFirmwarePorts` 状态非 Valid | QEMU 未正确传递 OpRegion/VBT。检查 `x-igd-opregion=on`、GOP ROM（`romfile`）以及宿主机启动阶段 `i915`/UEFI 是否已破坏或未初始化 OpRegion。 |
 | `ADLSFirmwareRoutes` 中 `hdmi=0 / dp=0` 且 `excluded` 非 0（常见 `0x60`） | 主板把视频口布线在 TC3/TC4（PHY D/E），当前上游 `WhateverXe` ADL-S 后端尚未支持这两个 PHY。 |
-| `WhateverXePhysicalGGC` 对应 60 MB 或 `FBMemMgr_Init` 相关崩溃 | 主板 DVMT 固定 60 MB 且无法用 `x-igd-gms=3` 覆写：在私有 `config.plist` 的 `boot-args` 加 `-igfxdvmt`，并在 `DeviceProperties -> Add -> PciRoot(0x0)/Pci(0x2,0x0)`（按本机 `gfxutil` / `ioreg` 实际路径）加 `framebuffer-patch-enable = 01000000` 和 `framebuffer-stolenmem = 0000C003`。 |
-| 安装 `.pkg` 重启后黑屏但 SSH 可连 | 可先用 SSH 抓上面的 `ioreg` 输出确认原因；需要恢复桌面时，在 OpenCore 启动参数临时加 `-wexoff`（或进安全模式 `-x`），然后运行上游 [`uninstall.sh`](https://github.com/b00t0x/WhateverXe-Graphics/blob/main/uninstall.sh)（`sudo bash uninstall.sh`）移除 `/Library` 载荷并重建 AuxKC，再换回标准版 ISO + `vga: vmware`。 |
+| `WhateverXePhysicalGGC` 对应 60 MiB 或 `FBMemMgr_Init` 相关崩溃 | 主板 DVMT 固定 60 MiB 且无法用 `x-igd-gms=3` 覆写：在私有 `config.plist` 的 `boot-args` 加 `-igfxdvmt`，并在 `DeviceProperties -> Add -> PciRoot(0x0)/Pci(0x2,0x0)`（按本机 `gfxutil` / `ioreg` 实际路径）加 `framebuffer-patch-enable = 01000000` 和 `framebuffer-stolenmem = 0000C003`。 |
+| 安装 `.pkg` 重启后黑屏但 SSH 可连 | 可先用 SSH 抓上面的 `ioreg` 输出确认原因；需要恢复桌面时，在 OpenCore 启动参数临时加 `-wexoff`（或进安全模式 `-x`），然后运行上游 [b00t0x/WhateverXe-Graphics `uninstall.sh`](https://github.com/b00t0x/WhateverXe-Graphics/blob/main/uninstall.sh)（`sudo bash uninstall.sh`）移除 `/Library` 载荷并重建 AuxKC，再换回标准版 ISO + `vga: vmware`。 |
 
 ## 6. 参考项目
 
 - [b00t0x/WhateverXe](https://github.com/b00t0x/WhateverXe) — Intel Xe-LP 核显 Lilu 插件与设备支持表（`docs/device-selection.md`）
 - [b00t0x/WhateverXe-Graphics](https://github.com/b00t0x/WhateverXe-Graphics) — 签名图形驱动载荷与 macOS 安装器（`.pkg` / `uninstall.sh`）
 - [b00t0x/AMFIAnchor](https://github.com/b00t0x/AMFIAnchor) — 开启 AMFI 下的受信任 CA 锚点插件与 `AMFIAnchorInjector.kext`
-- [QEMU `hw/vfio/igd.c`](https://github.com/qemu/qemu/blob/master/hw/vfio/igd.c) — Intel IGD OpRegion / GGC / Gen11+ BDSM (`0xC0`) 直通机制
+- [qemu/qemu](https://github.com/qemu/qemu/blob/master/hw/vfio/igd.c)（`hw/vfio/igd.c`）— Intel IGD OpRegion / GGC / Gen11+ BDSM（`0xC0`）直通机制

@@ -6,7 +6,7 @@ OpenCore images for QEMU/KVM. Upstream OpenCore targets real Macs and Hackintosh
 
 This repository is a **clone** of [thenickdude/KVM-Opencore](https://github.com/thenickdude/KVM-Opencore) (which itself continues [Leoyzen/KVM-Opencore](https://github.com/Leoyzen/KVM-Opencore)). It is not a new upstream project. The local additions are custom QEMU/KVM configuration, an automated release workflow, and the upgrade/compatibility checks described below.
 
-Release ISOs attach as a CD-ROM (practice aligned with [LongQT-sea/OpenCore-ISO](https://github.com/LongQT-sea/OpenCore-ISO)). Hardware-specific VM settings — Proxmox OS Type Other, USB 3, Navi / RX 6600 XT, newer Intel CPUs, and macOS 26 Tahoe virtual hardware — are in [docs/hardware.en.md](docs/hardware.en.md). Those are hypervisor edits, not silent changes to the shared `config.plist`.
+Release ISOs attach as a CD-ROM (practice aligned with [LongQT-sea/OpenCore-ISO](https://github.com/LongQT-sea/OpenCore-ISO)). Hardware-specific VM settings — Proxmox OS Type Other, USB 3, Navi / RX 6600 XT, newer Intel CPUs, and macOS 26 Tahoe virtual hardware — are in [docs/hardware.en.md](docs/hardware.en.md); those are hypervisor edits, not silent changes to the shared `config.plist`. For experimental 12th/13th/14th-gen Intel Xe-LP iGPU (UHD 730 / 770) VFIO passthrough on Proxmox/KVM, use the separate `--variant xe` build variant (leaves the shared `config.plist` untouched); see [docs/whateverxe.en.md](docs/whateverxe.en.md).
 
 ## What this is
 
@@ -129,7 +129,9 @@ GitHub → **Actions → Release → Run workflow**:
 
 - `release_version`: e.g. `v23`
 - `opencore_version`: a concrete tag such as `1.0.8`. Do not use `latest` for a normal upgrade
-- Re-run the same tag with **overwrite**
+- `include_xe` (default `false`): also build and attach the experimental Intel Xe-LP iGPU passthrough variant (`-xe`; see [docs/whateverxe.en.md](docs/whateverxe.en.md)). Tag pushes build the standard variant only
+- `xe_smbios` (default `MacBookPro16,2`): SMBIOS for the `-xe` variant when `include_xe=true` (`MacBookPro16,2` for Big Sur–Tahoe 26, or `Macmini8,1` for Big Sur–Sequoia 15.8)
+- `draft` / `overwrite`: tick **draft** for initial smoke-testing; re-run the same tag with **overwrite** to replace it
 
 Or:
 
@@ -142,11 +144,13 @@ Locally (no Xcode):
 
 ```bash
 make review                         # pinned core → upstream latest
-make check                          # KVM contract
-make dist RELEASE_VERSION=v23       # runs scripts/package-release.sh (alias: make package, make ci-dist)
+make check                          # standard KVM contract (scripts/kvm-compat.json)
+make check-xe                       # experimental Xe variant contract (MacBookPro16,2 + Macmini8,1)
+make dist RELEASE_VERSION=v23       # standard release via scripts/package-release.sh (alias: make package, make ci-dist)
+make dist-xe RELEASE_VERSION=v23    # experimental Xe variant (optional XE_SMBIOS=Macmini8,1; see docs/whateverxe.en.md)
 ```
 
-`src/*` submodules are frozen from upstream `v21` (OpenCore 0.9.9) and are kept only under `make legacy-dist` (which builds a legacy GPT `.dmg`, not a CD-ROM ISO). Always use `make dist` / `scripts/package-release.sh` for current releases. `OcBinaryData` is pinned by commit in `scripts/component-versions.env`, and unused `Resources/Audio` files are omitted by default (`INCLUDE_AUDIO_RESOURCES=false`) to keep the FAT16 El Torito ESP safely below the 32 MiB OVMF boundary.
+`src/*` submodules are frozen from upstream `v21` (OpenCore 0.9.9) and are kept only under `make legacy-dist` (which builds a legacy GPT `.dmg`, not a CD-ROM ISO). Always use `make dist` / `scripts/package-release.sh` for current releases. `OcBinaryData` is pinned by commit in `scripts/component-versions.env`; because `AudioDxe.efi` is not enabled in this image, the ~7 MiB of unused `Resources/Audio` files is omitted by default (opt in with `INCLUDE_AUDIO_RESOURCES=true`) to keep the FAT16 El Torito ESP safely below the 32 MiB OVMF boundary.
 
 ## VM notes
 
@@ -162,6 +166,7 @@ make dist RELEASE_VERSION=v23       # runs scripts/package-release.sh (alias: ma
 - Stock OVMF is enough; no patched firmware is required.
 - `libvirt.xml` keeps a conservative `Penryn` fallback active (with AMD-only `+sse4a` removed), while recommending the commented **`Skylake-Client` / `Skylake-Client-v4`** (AVX2) model for **Ventura – Tahoe 26**. On a modern Intel host, `host-passthrough` only exposes your real CPU signature if you also clear the Skylake-SP/W `Cpuid1Data` (`0x00050654`) + `Cpuid1Mask` spoof in a **private** config. 12th-gen and newer hybrid CPUs often need P-cores only, or a named model such as `Skylake-Client`. See [docs/hardware.en.md](docs/hardware.en.md).
 - RX 6600 XT / other Navi: add `agdpmod=pikera` yourself. It is not in the shared ISO (it breaks Polaris).
+- 12th/13th/14th-gen Intel Xe-LP iGPU (UHD 730 / 770) VFIO passthrough: do not use the standard ISO; build the separate experimental `--variant xe` image (powered by [b00t0x/WhateverXe](https://github.com/b00t0x/WhateverXe)) as documented in [docs/whateverxe.en.md](docs/whateverxe.en.md).
 
 ### macOS 26 Tahoe notes
 
@@ -169,7 +174,7 @@ make dist RELEASE_VERSION=v23       # runs scripts/package-release.sh (alias: ma
 - **FileVault 2 (`apfs_aligned.efi`)**: Tahoe's embedded APFS UEFI driver has a bug that rejects valid FileVault 2 passwords. To keep `GlobalConnect`/`JumpstartHotPlug` working for PCI-passthrough NVMe on OVMF, this image keeps `UEFI → APFS → EnableJumpstart = true` by default and bundles `EFI/OC/Drivers/apfs_aligned.efi` (macOS 15.5 APFS driver from `OcBinaryData`) in `UEFI → Drivers` with `Enabled = false` and `HideVerbose = true`. If you use FileVault 2 on Tahoe, enable `apfs_aligned.efi` (keeping `HideVerbose = true`) and set `UEFI → APFS → EnableJumpstart = false` in a private config.
 - **Network (`virtio-net-pci` / `vmxnet3`)**: `e1000-82545em` is obsolete and dropped on newer macOS (including Tahoe 26). Switch to **`virtio-net-pci`** (libvirt `<model type='virtio'/>`, native in macOS 11–26) or **`vmxnet3`** (native in macOS 10.11–26), placed on PCI `bus='0x00'` at a numeric slot (`0x0y`).
 - **Pointer (`virtio-tablet`)**: QEMU `usb-tablet` can cause random cursor freezes on Tahoe 26. Switch to **`virtio-tablet`** (libvirt `<input type='tablet' bus='virtio'/>`) or use USB controller/device passthrough.
-- **Bluetooth (`BlueToolFixup` NVRAM requirements)**: `BlueToolFixup` 2.7.2 supports Tahoe, but starting with 2.7.0 requires `bluetoothExternalDongleFailed` and `bluetoothInternalControllerInfo` NVRAM variables (or `-btlfxnvramcheck` in `boot-args`; plus `-btlfxboardid` if board-id patching is needed). See [docs/hardware.en.md](docs/hardware.en.md).
+- **Bluetooth (`BlueToolFixup` NVRAM requirements)**: `BlueToolFixup` 2.7.2 supports Tahoe; on **macOS 15 Sequoia and macOS 26 Tahoe**, the `bluetoothExternalDongleFailed` and `bluetoothInternalControllerInfo` NVRAM variables are **required** (`-btlfxnvramcheck` applies only to macOS 14 Sonoma and earlier and has no effect on Sequoia/Tahoe; add `-btlfxboardid` if board-id patching is needed). See [docs/hardware.en.md](docs/hardware.en.md).
 
 ## Acknowledgments
 
@@ -179,6 +184,7 @@ This tree would not exist without the upstream projects it clones and the docs i
 - [thenickdude/KVM-Opencore](https://github.com/thenickdude/KVM-Opencore) — source clone: build system, release numbering, and the QEMU/KVM `config.plist` this repo still ships.
 - [LongQT-sea/OpenCore-ISO](https://github.com/LongQT-sea/OpenCore-ISO), [LongQT-sea/macos-iso-builder](https://github.com/LongQT-sea/macos-iso-builder) (`mkmaciso`), and [LongQT-sea/qemu-cpu-guide](https://github.com/LongQT-sea/qemu-cpu-guide) — real CD-ROM ISO packaging, hybrid installer ISOs, Proxmox usage, and the Skylake-vs-`host` CPU discussion.
 - [acidanthera/OpenCorePkg](https://github.com/acidanthera/OpenCorePkg), [acidanthera/Lilu](https://github.com/acidanthera/Lilu), [acidanthera/WhateverGreen](https://github.com/acidanthera/WhateverGreen), [acidanthera/VirtualSMC](https://github.com/acidanthera/VirtualSMC), [acidanthera/AppleALC](https://github.com/acidanthera/AppleALC), [acidanthera/BrcmPatchRAM](https://github.com/acidanthera/BrcmPatchRAM), [acidanthera/CryptexFixup](https://github.com/acidanthera/CryptexFixup), [acidanthera/RestrictEvents](https://github.com/acidanthera/RestrictEvents), and [acidanthera/OcBinaryData](https://github.com/acidanthera/OcBinaryData) — official OpenCore, kext, and OpenCanopy / `apfs_aligned.efi` resource releases.
+- [b00t0x/WhateverXe](https://github.com/b00t0x/WhateverXe), [b00t0x/WhateverXe-Graphics](https://github.com/b00t0x/WhateverXe-Graphics), and [b00t0x/AMFIAnchor](https://github.com/b00t0x/AMFIAnchor) — Lilu iGPU plugin, signed graphics driver payloads, and AMFI trust anchor used by the experimental Intel Xe-LP passthrough variant.
 - [dortania/OpenCore-Install-Guide](https://github.com/dortania/OpenCore-Install-Guide), [dortania/GPU-Buyers-Guide](https://github.com/dortania/GPU-Buyers-Guide), and [dortania/OpenCore-Legacy-Patcher](https://github.com/dortania/OpenCore-Legacy-Patcher) — OpenCore Install Guide, GPU Buyers Guide (including Navi / `agdpmod=pikera`), and APFS FileVault / Tahoe compatibility references.
 - [AMD-OSX/AMD_Vanilla](https://github.com/AMD-OSX/AMD_Vanilla) — `_cpuid_set_info`-anchored `cpuid_set_cpufamily` kernel patch.
 - [kholia/OSX-KVM](https://github.com/kholia/OSX-KVM) — QEMU USB/xHCI (`msi=off`) patterns and `hv_vmm_present=0` Apple Services patches.
