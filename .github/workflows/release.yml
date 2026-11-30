@@ -110,11 +110,19 @@ jobs:
             "${extra[@]}"
 
           if [[ "${INCLUDE_XE}" == "true" ]]; then
-            ./scripts/package-release.sh \
+            resolved_release="${RELEASE_VERSION}"
+            resolved_opencore="${OPENCORE_VERSION}"
+            if [[ -n "${GITHUB_OUTPUT:-}" && -f "${GITHUB_OUTPUT}" ]]; then
+              out_release="$(awk -F= '$1=="release_version"{val=$2} END{print val}' "${GITHUB_OUTPUT}")"
+              out_opencore="$(awk -F= '$1=="opencore_version"{val=$2} END{print val}' "${GITHUB_OUTPUT}")"
+              [[ -n "${out_release}" ]] && resolved_release="${out_release}"
+              [[ -n "${out_opencore}" ]] && resolved_opencore="${out_opencore}"
+            fi
+            GITHUB_OUTPUT="" ./scripts/package-release.sh \
               --variant xe \
               --xe-smbios "${XE_SMBIOS}" \
-              --version "${RELEASE_VERSION}" \
-              --opencore "${OPENCORE_VERSION}" \
+              --version "${resolved_release}" \
+              --opencore "${resolved_opencore}" \
               --work-dir "${{ runner.temp }}/oc-build" \
               --out-dir "${{ github.workspace }}/dist" \
               "${extra[@]}"
@@ -125,6 +133,7 @@ jobs:
               cat "${{ github.workspace }}/dist/release-notes-xe.md"
             } >> "${{ github.workspace }}/dist/release-notes.md"
             cat "${{ github.workspace }}/dist/SHA256SUMS-xe" >> "${{ github.workspace }}/dist/SHA256SUMS"
+            rm -f "${{ github.workspace }}/dist/release-notes-xe.md" "${{ github.workspace }}/dist/SHA256SUMS-xe"
           fi
 
       - name: Upload workflow artifacts
@@ -148,7 +157,7 @@ jobs:
               echo "Release ${TAG} already exists. Re-run with overwrite=true to replace it." >&2
               exit 1
             fi
-            gh release delete "${TAG}" --repo "${GITHUB_REPOSITORY}" --yes
+            gh release delete "${TAG}" --repo "${GITHUB_REPOSITORY}" --yes --cleanup-tag
           fi
 
           extra=()

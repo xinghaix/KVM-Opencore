@@ -263,7 +263,8 @@
     },
     {
       "bundle": "MCEReporterDisabler.kext",
-      "enabled": true
+      "enabled": true,
+      "min": "19.0.0"
     },
     {
       "bundle": "USBPorts.kext",
@@ -284,7 +285,8 @@
     {
       "bundle": "CryptexFixup.kext",
       "enabled": true,
-      "min": "22.1.0"
+      "min": "22.1.0",
+      "max": "25.99.99"
     },
     {
       "bundle": "BrcmFirmwareData.kext",
@@ -325,7 +327,67 @@
       "AMFIAnchor.kext",
       "AMFIAnchorInjector.kext",
       "WhateverXe.kext"
+    ],
+    [
+      "Lilu.kext",
+      "RestrictEvents.kext"
     ]
+  ],
+  "kernel_patches": [
+    {
+      "name": "cpuid_set_cpufamily (Big Sur 11.3+ through Tahoe)",
+      "match": {
+        "identifier": "kernel",
+        "base": "_cpuid_set_info",
+        "find_hex": "803d000000000675"
+      },
+      "enabled": true,
+      "min": "20.4.0",
+      "max": "25.99.99",
+      "mask_hex": "ffff00000000ffff",
+      "replace_hex": "babc4fea7831dbeb",
+      "why_en": "Anchored _cpuid_set_info patch (from AMD_Vanilla) for Big Sur 11.3+ through macOS 26 Tahoe.",
+      "why_zh": "锚定 _cpuid_set_info 的 CPU 家族补丁（源自 AMD_Vanilla），覆盖 Big Sur 11.3+ 至 macOS 26 Tahoe。"
+    },
+    {
+      "name": "hv_vmm_present=0 part 1/2 (Sequoia & Tahoe)",
+      "match": {
+        "identifier": "kernel",
+        "find_hex": "68696265726e61746568696472656164790068696265726e617465636f756e7400"
+      },
+      "enabled": true,
+      "min": "24.0.0",
+      "max": "25.99.99",
+      "replace_hex": "68696265726e61746568696472656164790068765f766d6d5f70726573656e7400",
+      "why_en": "Redirects kern.hv_vmm_present to 0 on Sequoia/Tahoe so Apple Services and iCloud work in KVM.",
+      "why_zh": "在 Sequoia/Tahoe 上将 kern.hv_vmm_present 重定向为 0，使 Apple Services / iCloud 在 KVM 中可用。"
+    },
+    {
+      "name": "hv_vmm_present=0 part 2/2 (Sequoia & Tahoe)",
+      "match": {
+        "identifier": "kernel",
+        "find_hex": "626f6f742073657373696f6e20555549440068765f766d6d5f70726573656e7400"
+      },
+      "enabled": true,
+      "min": "24.0.0",
+      "max": "25.99.99",
+      "replace_hex": "626f6f742073657373696f6e20555549440068696265726e617465636f756e7400",
+      "why_en": "Completes the kern.hv_vmm_present swap on Sequoia/Tahoe; gated to 24.0.0–25.99.99 so Catalina–Sonoma stay untouched.",
+      "why_zh": "完成 Sequoia/Tahoe 的 kern.hv_vmm_present 交换；限定 24.0.0–25.99.99，不影响 Catalina–Sonoma。"
+    },
+    {
+      "name": "_apfs_filevault_allowed (broken seal, Ventura through Tahoe)",
+      "match": {
+        "identifier": "com.apple.filesystems.apfs",
+        "base": "_apfs_filevault_allowed"
+      },
+      "enabled": true,
+      "min": "22.1.0",
+      "max": "25.99.99",
+      "replace_hex": "b801000000c3",
+      "why_en": "Allows booting FileVault/broken-seal volumes alongside CryptexFixup on Ventura through Tahoe.",
+      "why_zh": "在 Ventura 至 Tahoe 上配合 CryptexFixup 允许从 broken-seal/FileVault 卷启动。"
+    }
   ],
   "forbid_efi_paths": [
     "OC/Kexts/WhateverGreen.kext"
@@ -334,7 +396,15 @@
     "OpenRuntime.efi",
     "OpenHfsPlus.efi",
     "OpenCanopy.efi",
-    "OpenPartitionDxe.efi"
+    "OpenPartitionDxe.efi",
+    "ResetNvramEntry.efi",
+    {
+      "path": "apfs_aligned.efi",
+      "enabled": false,
+      "hide_verbose": true,
+      "why_en": "Bundled ready-to-toggle for Tahoe FileVault 2 (enable with UEFI/APFS/EnableJumpstart=false); disabled by default so GlobalConnect/JumpstartHotPlug stay active.",
+      "why_zh": "随镜像打包供 Tahoe FileVault 2 按需开启（需同时设 UEFI/APFS/EnableJumpstart=false）；默认关闭以保留 GlobalConnect/JumpstartHotPlug。"
+    }
   ],
   "acpi": [
     "SSDT-EC.aml",

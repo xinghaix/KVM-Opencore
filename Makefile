@@ -75,7 +75,7 @@ dist : ci-dist
 ci-dist :
 	./scripts/package-release.sh --variant standard --version $(RELEASE_VERSION)
 
-# Assemble the experimental Intel Xe-LP iGPU variant (b00t0x/WhateverXe + AMFIAnchor).
+# Assemble the experimental Intel Xe-LP iGPU variant (b00t0x/WhateverXe + b00t0x/AMFIAnchor).
 dist-xe :
 	./scripts/package-release.sh --variant xe --xe-smbios $(XE_SMBIOS) --version $(RELEASE_VERSION)
 
@@ -89,7 +89,7 @@ check :
 
 # Verify the deterministic Xe overlay (and staged USB port maps) for both supported SMBIOS models without touching EFI/.
 check-xe :
-	@tmp=$$(mktemp -d -t kvm-oc-xe.XXXXXX) && \
+	@tmp=$$(mktemp -d "$${TMPDIR:-/tmp}/kvm-oc-xe.XXXXXX") && \
 	trap 'rm -rf "$$tmp"' EXIT && \
 	for model in MacBookPro16,2 Macmini8,1; do \
 	  echo "=== Checking Xe overlay ($$model) ===" && \

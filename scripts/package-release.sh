@@ -188,6 +188,8 @@ RESTRICTEVENTS_VERSION="$(resolve_tag acidanthera/RestrictEvents "${RESTRICTEVEN
 if [[ "${VARIANT}" == "xe" ]]; then
   WHATEVERXE_VERSION="$(resolve_tag b00t0x/WhateverXe "${WHATEVERXE_VERSION}")"
   AMFIANCHOR_VERSION="$(resolve_tag b00t0x/AMFIAnchor "${AMFIANCHOR_VERSION}")"
+  WHATEVERXE_GRAPHICS_VERSION="$(resolve_tag b00t0x/WhateverXe-Graphics "${WHATEVERXE_GRAPHICS_VERSION}")"
+  WHATEVERXE_GRAPHICS_VERSION="${WHATEVERXE_GRAPHICS_VERSION#v}"
 else
   WHATEVERGREEN_VERSION="$(resolve_tag acidanthera/WhateverGreen "${WHATEVERGREEN_VERSION}")"
 fi
@@ -202,6 +204,7 @@ echo "Lilu           ${LILU_VERSION}"
 if [[ "${VARIANT}" == "xe" ]]; then
   echo "WhateverXe     ${WHATEVERXE_VERSION}"
   echo "AMFIAnchor     ${AMFIANCHOR_VERSION}"
+  echo "WhateverXe-Gfx ${WHATEVERXE_GRAPHICS_VERSION}"
   echo "Xe SMBIOS      ${XE_SMBIOS}"
 else
   echo "WhateverGreen  ${WHATEVERGREEN_VERSION}"
@@ -294,6 +297,10 @@ if [[ "${VARIANT}" == "xe" ]]; then
   mkdir -p "${EFI}/OC/Kexts/AMFIAnchorInjector.kext/Contents"
   cp -a "${INJECTOR_PLIST}" "${EFI}/OC/Kexts/AMFIAnchorInjector.kext/Contents/Info.plist"
 else
+  rm -rf \
+    "${EFI}/OC/Kexts/WhateverXe.kext" \
+    "${EFI}/OC/Kexts/AMFIAnchor.kext" \
+    "${EFI}/OC/Kexts/AMFIAnchorInjector.kext"
   extract_zip "${DOWNLOADS}/WhateverGreen-${WHATEVERGREEN_VERSION}-RELEASE.zip" "${KEXTS_TMP}/WhateverGreen"
   copy_kext "${KEXTS_TMP}/WhateverGreen/WhateverGreen.kext" WhateverGreen.kext
 fi
@@ -315,9 +322,24 @@ if [[ ! -d "${OCBD_DIR}/.git" ]]; then
   git -C "${OCBD_DIR}" remote add origin https://github.com/acidanthera/OcBinaryData.git
 fi
 if [[ "${USE_LATEST}" == "true" || "${OCBINARYDATA_COMMIT}" == "latest" ]]; then
-  git -C "${OCBD_DIR}" fetch --depth 1 origin master
+  OCBD_REF="master"
 else
-  git -C "${OCBD_DIR}" fetch --depth 1 origin "${OCBINARYDATA_COMMIT}"
+  OCBD_REF="${OCBINARYDATA_COMMIT}"
+fi
+ocbd_fetched=false
+for attempt in 1 2 3; do
+  if git -C "${OCBD_DIR}" fetch --depth 1 origin "${OCBD_REF}"; then
+    ocbd_fetched=true
+    break
+  fi
+  if (( attempt < 3 )); then
+    echo "OcBinaryData fetch attempt ${attempt}/3 failed; retrying..." >&2
+    sleep $(( attempt * 2 ))
+  fi
+done
+if [[ "${ocbd_fetched}" != "true" ]]; then
+  echo "failed to fetch OcBinaryData (${OCBD_REF}) after 3 attempts" >&2
+  exit 1
 fi
 git -C "${OCBD_DIR}" checkout --force -q FETCH_HEAD
 OCBINARYDATA_RESOLVED="$(git -C "${OCBD_DIR}" rev-parse --short=12 HEAD)"
@@ -467,7 +489,7 @@ create_fat_esp() {
   need mcopy
   rm -f "${fat}"
   truncate -s "${mb}M" "${fat}"
-  # FAT16 matches the small ESP used by LongQT/OpenCore-ISO and avoids the
+  # FAT16 matches the small ESP used by LongQT-sea/OpenCore-ISO and avoids the
   # El Torito 16-bit sector-count boundary that breaks some OVMF builds.
   "${mkfs}" -F 16 -n OPENCORE "${fat}" >/dev/null
   export MTOOLS_SKIP_CHECK=1
@@ -562,7 +584,7 @@ if [[ "${VARIANT}" == "xe" ]]; then
     echo "| Lilu | ${LILU_VERSION} |"
     echo "| WhateverXe | ${WHATEVERXE_VERSION} |"
     echo "| AMFIAnchor (+ AMFIAnchorInjector) | ${AMFIANCHOR_VERSION} |"
-    echo "| Companion guest pkg (install inside macOS) | [WhateverXe-Graphics ${WHATEVERXE_GRAPHICS_VERSION}](https://github.com/b00t0x/WhateverXe-Graphics/releases) |"
+    echo "| Companion guest pkg (install inside macOS) | [b00t0x/WhateverXe-Graphics ${WHATEVERXE_GRAPHICS_VERSION}](https://github.com/b00t0x/WhateverXe-Graphics/releases) |"
     echo "| VirtualSMC (disabled) | ${VIRTUALSMC_VERSION} |"
     echo "| AppleALC | ${APPLEALC_VERSION} |"
     echo "| BrcmPatchRAM | ${BRCMPATCHRAM_VERSION} |"
@@ -606,7 +628,7 @@ else
     echo "| OpenCorePkg | ${OPENCORE_VERSION} |"
     echo "| Lilu | ${LILU_VERSION} |"
     echo "| WhateverGreen | ${WHATEVERGREEN_VERSION} |"
-    echo "| VirtualSMC | ${VIRTUALSMC_VERSION} |"
+    echo "| VirtualSMC (disabled) | ${VIRTUALSMC_VERSION} |"
     echo "| AppleALC | ${APPLEALC_VERSION} |"
     echo "| BrcmPatchRAM | ${BRCMPATCHRAM_VERSION} |"
     echo "| CryptexFixup | ${CRYPTEXFIXUP_VERSION} |"
@@ -620,6 +642,7 @@ else
     echo "- \`OpenCoreEFIFolder-${RELEASE_VERSION}.zip\` — raw \`EFI/\` folder."
     echo "- \`Configuration.pdf\` — OpenCore ${OPENCORE_VERSION} manual."
     echo "- \`upgrade-review.md\` — changelog between the previously pinned OpenCore and this build. Read it before replacing a working VM disk."
+    echo "- \`SHA256SUMS\` — SHA-256 checksums for all release assets."
     echo
     echo "This image keeps the QEMU/KVM contract in \`scripts/kvm-compat.json\`. Do not copy Sample.plist over \`EFI/OC/config.plist\`."
     echo

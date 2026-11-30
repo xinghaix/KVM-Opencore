@@ -21,7 +21,24 @@ XE_CSR_ACTIVE_CONFIG = bytes.fromhex("03080000")  # 0x803: required by WhateverX
 XE_BOOT_ARGS = ("-allow3d", "-disablegfxfirmware")
 XE_FORBIDDEN_BOOT_ARGS = {"amfi=0x80"}
 DEFAULT_XE_SMBIOS = "MacBookPro16,2"
-ALLOWED_XE_SMBIOS = ("MacBookPro16,2", "Macmini8,1")
+
+# Placeholder SMBIOS values generated and verified with OpenCore 1.0.8 macserial.
+# Users must regenerate unique values before signing into Apple services.
+XE_SMBIOS_PLACEHOLDERS: dict[str, dict[str, Any]] = {
+    "MacBookPro16,2": {
+        "SystemSerialNumber": "C02G50KAML7H",
+        "MLB": "C02131609GUP8PGUE",
+        "SystemUUID": "F1EEE6BA-87E8-4242-9919-0810A06B5807",
+        "ROM": bytes.fromhex("02d5d208f2c8"),
+    },
+    "Macmini8,1": {
+        "SystemSerialNumber": "C07F7LZNJYVX",
+        "MLB": "C071061024NKXPGFB",
+        "SystemUUID": "570E2E30-CED9-464D-A121-4EE5EDFACA4B",
+        "ROM": bytes.fromhex("02d1171e5936"),
+    },
+}
+ALLOWED_XE_SMBIOS = tuple(XE_SMBIOS_PLACEHOLDERS)
 
 XE_KEXT_ENTRIES: list[dict[str, Any]] = [
     {
@@ -125,12 +142,21 @@ def apply_xe_overlay(cfg: dict[str, Any], smbios: str = DEFAULT_XE_SMBIOS) -> No
             nvram_del.append(key)
 
     # 4. PlatformInfo -> Generic: switch to an iGPU-only SMBIOS (default MacBookPro16,2
-    # for Big Sur through Tahoe; optional Macmini8,1 for Big Sur through Sequoia) so
-    # stock AppleGraphicsDevicePolicy attaches to IntelFBClientControl on ADL-S/RPL-S.
+    # for Big Sur through Tahoe; optional Macmini8,1 for Big Sur through Sequoia) with
+    # matching macserial-validated placeholder identity so Xe builds never carry
+    # MacPro7,1's serial/MLB, and stock AppleGraphicsDevicePolicy attaches to
+    # IntelFBClientControl on ADL-S/RPL-S.
+    if smbios not in XE_SMBIOS_PLACEHOLDERS:
+        raise SystemExit(f"unsupported Xe SMBIOS: {smbios!r}")
     generic = cfg.get("PlatformInfo", {}).get("Generic")
     if not isinstance(generic, dict):
         raise SystemExit("PlatformInfo/Generic is missing or not a dictionary")
+    placeholder = XE_SMBIOS_PLACEHOLDERS[smbios]
     generic["SystemProductName"] = smbios
+    generic["SystemSerialNumber"] = placeholder["SystemSerialNumber"]
+    generic["MLB"] = placeholder["MLB"]
+    generic["SystemUUID"] = placeholder["SystemUUID"]
+    generic["ROM"] = placeholder["ROM"]
 
 
 def add_smbios_usb_personalities(efi_root: Path, target_model: str = DEFAULT_XE_SMBIOS) -> None:
@@ -203,9 +229,8 @@ def main() -> int:
     apply_xe_overlay(cfg, smbios=args.smbios)
 
     dest = args.output or args.config
-    if dest != args.config or args.in_place or args.output is None:
-        write_plist(dest, cfg)
-        print(f"wrote Xe overlay config ({args.smbios}) to {dest}", file=sys.stderr)
+    write_plist(dest, cfg)
+    print(f"wrote Xe overlay config ({args.smbios}) to {dest}", file=sys.stderr)
     if args.efi_root:
         add_smbios_usb_personalities(args.efi_root, args.smbios)
     return 0

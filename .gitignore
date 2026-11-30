@@ -10,6 +10,9 @@ EFI/OC/Drivers/apfs_aligned.efi
 EFI/OC/Kexts/Lilu.kext
 EFI/OC/Kexts/AppleALC.kext
 EFI/OC/Kexts/WhateverGreen.kext
+EFI/OC/Kexts/WhateverXe.kext
+EFI/OC/Kexts/AMFIAnchor.kext
+EFI/OC/Kexts/AMFIAnchorInjector.kext
 EFI/OC/Kexts/VirtualSMC.kext
 EFI/OC/Kexts/BlueToolFixup.kext
 EFI/OC/Kexts/BrcmBluetoothInjector.kext
@@ -25,8 +28,11 @@ EFI/OC/Resources
 EFI/OC/OpenCore.efi
 OpenCore-Image/
 OpenCore.dmg*
+OpenCore-*.dmg*
 OpenCore.iso*
+OpenCore-*.iso*
 OpenCoreEFIFolder.zip
+OpenCoreEFIFolder-*.zip
 build/
 dist/
 scripts/__pycache__/
